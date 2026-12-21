@@ -98,6 +98,8 @@ var searchVenues = slices.Concat([]searchVenue{
 	{option{"Bitget", "Bitget"}, "crypto perp"},
 	{option{"Hyperliquid", "Hyperliquid"}, "perp"},
 	{option{"Bitstamp", "Bitstamp"}, "crypto perp"},
+	{option{"LBank", "LBank"}, "crypto perp"},
+	{option{"WEEX", "WEEX"}, "crypto perp"},
 	{option{"CME", "CME"}, "futures"},
 	{option{"SHFE", "上期所"}, "futures"},
 	{option{"DCE", "大商所"}, "futures"},

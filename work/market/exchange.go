@@ -58,6 +58,8 @@ var Exchanges = []Exchange{
 	{bitgetPrefix, "Bitget", func(c *http.Client) Crypto { return Bitget{HTTP: c, Market: "spot"} }, func(c *http.Client) Crypto { return Bitget{HTTP: c, Market: "USDT-FUTURES"} }},
 	{hyperliquidPrefix, "Hyperliquid", nil, func(c *http.Client) Crypto { return Hyperliquid{HTTP: c} }},
 	{bitstampPrefix, "Bitstamp", func(c *http.Client) Crypto { return Bitstamp{HTTP: c} }, func(c *http.Client) Crypto { return Bitstamp{HTTP: c, Perp: true} }},
+	{"LBANK:", "LBank", func(c *http.Client) Crypto { return publicV3{HTTP: c, bank: true} }, func(c *http.Client) Crypto { return publicV3{HTTP: c, bank: true, perp: true} }},
+	{"WEEX:", "WEEX", func(c *http.Client) Crypto { return publicV3{HTTP: c} }, func(c *http.Client) Crypto { return publicV3{HTTP: c, perp: true} }},
 }
 
 // ExchangeOf is the exchange a crypto market is on; false for a future's,
