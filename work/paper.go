@@ -57,14 +57,15 @@ const (
 // -1 short. Fee is what opening it cost, for the trade's net; SL and TP its
 // stop-loss and take-profit prices, 0 for none.
 type paperPosition struct {
-	ID     int     `json:",omitempty"`
-	Symbol string  `json:",omitempty"` // the live account's market, "" the replay's
-	Side   int     `json:",omitempty"`
-	Qty    float64 `json:",omitempty"`
-	Entry  float64 `json:",omitempty"`
-	Fee    float64 `json:",omitempty"`
-	Time   int64   `json:",omitempty"` // opened, Unix ms
-	SL, TP float64 `json:",omitempty"`
+	PlanSL, PlanTP float64 `json:",omitempty"`
+	ID             int     `json:",omitempty"`
+	Symbol         string  `json:",omitempty"` // the live account's market, "" the replay's
+	Side           int     `json:",omitempty"`
+	Qty            float64 `json:",omitempty"`
+	Entry          float64 `json:",omitempty"`
+	Fee            float64 `json:",omitempty"`
+	Time           int64   `json:",omitempty"` // opened, Unix ms
+	SL, TP         float64 `json:",omitempty"`
 }
 
 // gain is the position's gain at price, its fees aside.
@@ -83,6 +84,7 @@ func (p paperPosition) movePct(price float64) float64 {
 
 // paperOrder is an order waiting for its price.
 type paperOrder struct {
+	SL, TP float64
 	ID     int
 	Symbol string `json:",omitempty"`
 	Kind   orderKind
@@ -94,18 +96,19 @@ type paperOrder struct {
 
 // paperTrade is a position opened and closed.
 type paperTrade struct {
-	ID        int
-	Symbol    string `json:",omitempty"` // the live account's market; the replay's is the chart's
-	Side      int
-	Qty       float64
-	Entry     float64
-	Exit      float64
-	Fee       float64 // both sides'
-	PnL       float64 // net of the fees
-	ReturnPct float64 // the price's move, in the position's favor
-	EntryTime int64
-	ExitTime  int64
-	Why       paperExit `json:",omitempty"`
+	PlanSL, PlanTP float64 `json:",omitempty"`
+	ID             int
+	Symbol         string `json:",omitempty"` // the live account's market; the replay's is the chart's
+	Side           int
+	Qty            float64
+	Entry          float64
+	Exit           float64
+	Fee            float64 // both sides'
+	PnL            float64 // net of the fees
+	ReturnPct      float64 // the price's move, in the position's favor
+	EntryTime      int64
+	ExitTime       int64
+	Why            paperExit `json:",omitempty"`
 }
 
 // market is the symbol the trade was in: a replay's is the chart's, a live
@@ -344,7 +347,7 @@ func (a *paperAccount) close(id int, price float64, t int64, why paperExit) bool
 	a.Trades = append(a.Trades, paperTrade{
 		ID: len(a.Trades) + 1, Symbol: p.Symbol, Side: p.Side, Qty: p.Qty, Entry: p.Entry, Exit: price,
 		Fee: p.Fee + fee, PnL: gross - p.Fee - fee, ReturnPct: p.movePct(price),
-		EntryTime: p.Time, ExitTime: t, Why: why,
+		EntryTime: p.Time, ExitTime: t, Why: why, PlanSL: p.PlanSL, PlanTP: p.PlanTP,
 	})
 	sym := p.Symbol
 	a.Positions = slices.DeleteFunc(a.Positions, func(q paperPosition) bool { return q.ID == id })
@@ -517,6 +520,25 @@ func (a *paperAccount) onBar(sym string, b market.Bar) (filled bool) {
 			continue
 		}
 		a.cancel(o.ID)
+		if o.SL > 0 && o.TP > 0 {
+			// A gap through the entire bracket invalidates the plan before entry.
+			if !stopFits(o.Side, true, o.SL, at) || !stopFits(o.Side, false, o.TP, at) {
+				continue
+			}
+			qty := min(o.Qty, o.Qty*planRisk(o.Price, o.SL)/planRisk(at, o.SL))
+			if a.fill(sym, o.Side, qty, at, b.T) {
+				filled = true
+				p := a.attachPlan(o.SL, o.TP)
+				// The pre-entry high/low is unknown. Count adverse touches first.
+				// A limit target is certain only after a fill at open or a confirming close.
+				if exit, hit := against(p.Side)(p.SL); hit {
+					a.close(p.ID, exit, b.T, exitStop)
+				} else if _, hit := against(-p.Side)(p.TP); hit && (at == b.O || o.Kind == orderStop || float64(p.Side)*(b.C-p.TP) >= 0) {
+					a.close(p.ID, p.TP, b.T, exitTarget)
+				}
+			}
+			continue
+		}
 		if a.fill(sym, o.Side, o.Qty, at, b.T) {
 			filled = true
 		}

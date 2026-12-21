@@ -2,6 +2,22 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+	"请检查初始资金和杠杆": "Check capital and leverage (1, 2, 3, 5, 10, 20, 50, 100)",
+	"回放下单": "Replay order",
+	"请检查方向、价格和风险比例": "Check side, prices and risk percentage",
+	"入场价（留空按市价，自动判断限价或止损单）": "Entry (blank for market, otherwise auto limit or stop)",
+	"目标价（留空按两倍止损距离）": "Target (blank for twice the stop distance)",
+	"权益风险 %（含双边手续费）": "Equity risk % (includes both fees)",
+	"日统计": "Daily",
+	"周统计": "Weekly",
+	"月统计": "Monthly",
+	"最长连胜": "Longest winning streak",
+	"最长连亏": "Longest losing streak",
+	"平仓手续费合计": "Total fees on closed trades",
+	"平均每笔净收益": "Net expectancy per trade",
+	"平仓周期": "Exit period",
+	"初始风险": "Initial risk",
+	"持仓分钟": "Minutes held",
 	"开仓已提交，等待交易所持仓确认后继续处理信号":         "Entry submitted; waiting for the exchange position to be confirmed before processing more signals",
 	"Webhook 记录读取失败，已暂停信号推送，请核对记录文件": "Webhook history could not be read. Signal delivery is paused; check the history file",
 	"旧持仓保护单仍在，后续下单已暂停；请核对并撤销残留保护单":   "Old position protection orders remain. Further orders are paused; verify and cancel the remaining protection orders.",

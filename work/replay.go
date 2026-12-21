@@ -37,6 +37,7 @@ var replaySpeeds = []float64{0.5, 1, 2, 5, 10}
 // replayState is a chart's replay. picking and active go together while a
 // new bar is picked during a replay, whose cut stays till one is.
 type replayState struct {
+	ticket  replayTicket
 	picking bool         // the next click on the chart picks the bar to cut at
 	active  bool         // the chart shows full up to cut
 	playing bool         // stepping on by itself, at speed
@@ -821,6 +822,7 @@ func (a *application) replayShortcuts() {
 		ui.Shortcut(0, ui.KeyEscape, a.cancelPicking)
 	}
 	if r.active && !r.picking {
+		ui.Shortcut(ui.Alt, ui.KeyJ, a.openReplayTicket)
 		ui.Shortcut(ui.Shift, ui.KeyRight, func() {
 			r.playing = false
 			a.replayStep(1)

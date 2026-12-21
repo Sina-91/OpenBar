@@ -200,6 +200,7 @@ func (a *application) buildReplayTradeControls(t *ui.Theme, k palette, compact, 
 	pill.Children(func() {
 		fixedText(ui.Span{Text: pillText, Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.TextColor(pillCol), mygostyle.FontFeatures("tnum"))})
 	}).OnClick(func() {
+		a.replay.playing = false
 		a.replay.sim.ReportOpen = !a.replay.sim.ReportOpen
 		a.publishUI()
 	})
@@ -263,7 +264,15 @@ func (a *application) paperReportDialog(t *ui.Theme, k palette) {
 			return &a.set.Paper.Acct
 		}
 		return nil
-	}, func() { a.buildPaperReportDialog(t, k) })
+	}, func() {
+		tradeRegion(a, func() bool { return a.replay.active && a.replay.ticket.open }, func() {
+			if a.replay.active && a.replay.ticket.open {
+				a.replayOrderDialog(t, k)
+			} else {
+				a.buildPaperReportDialog(t, k)
+			}
+		})
+	})
 }
 
 func (a *application) buildPaperReportDialog(t *ui.Theme, k palette) {
@@ -436,6 +445,10 @@ func (a *application) buildPaperReportDialog(t *ui.Theme, k palette) {
 						a.save()
 					}
 				})
+				if !live {
+					ui.PrimaryButton(lang.T("回放下单")).Key("replay-ticket").OnClick(a.openReplayTicket)
+					ui.Button("CSV").Key("replay-csv").OnClick(func() { a.replayCSV(sim) })
+				}
 				ui.Button(lang.T("导出 Excel")).Key("replay-report-export-excel").Label(lang.T("把模拟交易记录导出为 Excel 文件")).OnClick(func() {
 					a.exportPaperTradingExcel(sim, a.symbol)
 				})

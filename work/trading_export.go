@@ -100,7 +100,11 @@ func (a *application) exportPaperTradingExcel(sim *paperAccount, symbol string) 
 		label = "replay"
 	}
 	name := fmt.Sprintf("%s-trades-%s.xlsx", label, time.Now().Format("20060102-150405"))
-	data, err := buildXLSX(paperTradeSheets(sim, symbol, !a.replay.active, st))
+	sheets := paperTradeSheets(sim, symbol, !a.replay.active, st)
+	if a.replay.active {
+		sheets = replayAnalysis(sim, sheets)
+	}
+	data, err := buildXLSX(sheets)
 	if err != nil {
 		a.notify(lang.F("Excel 没导出上：%s", err), "")
 		return
