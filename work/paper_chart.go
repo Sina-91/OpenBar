@@ -29,6 +29,9 @@ const (
 	partTP                // its TP handle or take-profit tag, dragged
 	partClearSL           // the × on its stop-loss tag
 	partClearTP
+	partEntry
+	partPlanSL
+	partPlanTP
 )
 
 // loss is whether the part is of the stop-loss.
@@ -109,6 +112,11 @@ func (a *application) paperInput(ev ui.PointerEvent) bool {
 			return false
 		}
 		h, ok := a.paperHitAt(ev.X, ev.Y)
+		if ok && h.part >= partEntry && a.replay.active && a.replay.lead == nil {
+			a.replay.playing = false
+			a.drag, a.grab = dragPaper, paperGrab{id: h.id, part: h.part}
+			return true
+		}
 		if !ok || acct.position(h.id) == nil {
 			return false
 		}
@@ -144,6 +152,11 @@ func (a *application) paperInput(ev ui.PointerEvent) bool {
 		g := a.grab
 		a.drag, a.grab = dragNone, paperGrab{}
 		if ev.Kind == ui.PointerCancel || g.price <= 0 || acct == nil {
+			return true
+		}
+		if g.part >= partEntry {
+			a.moveReplayLevel(g, price)
+			a.publishUI()
 			return true
 		}
 		if !acct.setStop(g.id, g.part.loss(), g.price, price) {
@@ -224,7 +237,15 @@ func (a *application) drawPaper(p *ui.Painter, plot ui.Rect, bars []market.Bar, 
 		if o.Side < 0 {
 			col = k.down
 		}
-		level(o.Price, col, orderText(o.Kind, o.Side))
+		if sym == "" && o.SL > 0 && o.TP > 0 && a.replay.lead == nil {
+			a.drawReplayPlan(p, plot, y, k, o.ID, o.Price, o.SL, o.TP)
+		} else {
+			level(o.Price, col, orderText(o.Kind, o.Side))
+		}
+	}
+	if f := &a.replay.ticket; f.visual && f.open {
+		e, sl, tp := f.levels()
+		a.drawReplayPlan(p, plot, y, k, 0, e, sl, tp)
 	}
 	if liq, _ := sim.liquidation(sym); liq > 0 {
 		level(liq, k.amber, lang.T("强平"))

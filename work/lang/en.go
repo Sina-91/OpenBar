@@ -2,6 +2,17 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+ "回放委托窗口":"Replay orders",
+ "拖动委托窗口":"Move orders",
+ "入场价":"Entry",
+ "权益风险":"Risk %",
+ "市价留空":"Market if blank",
+ "目标留空":"Auto 2:1",
+ "反转方向":"Reverse",
+ "收起委托":"Minimize orders",
+ "展开委托":"Show orders",
+ "提交委托":"Place order",
+ "拖动图中价位":"Drag levels on chart",
 	"请检查初始资金和杠杆": "Check capital and leverage (1, 2, 3, 5, 10, 20, 50, 100)",
 	"回放下单": "Replay order",
 	"请检查方向、价格和风险比例": "Check side, prices and risk percentage",

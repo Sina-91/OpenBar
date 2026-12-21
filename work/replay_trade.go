@@ -265,13 +265,7 @@ func (a *application) paperReportDialog(t *ui.Theme, k palette) {
 		}
 		return nil
 	}, func() {
-		tradeRegion(a, func() bool { return a.replay.active && a.replay.ticket.open }, func() {
-			if a.replay.active && a.replay.ticket.open {
-				a.replayOrderDialog(t, k)
-			} else {
-				a.buildPaperReportDialog(t, k)
-			}
-		})
+		a.buildPaperReportDialog(t, k)
 	})
 }
 

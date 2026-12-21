@@ -141,6 +141,7 @@ func (a *application) cutAt(i int) {
 	}
 	if starting {
 		r.sim = newPaperAccount(a.set.Paper.Acct.Initial, a.set.Paper.Acct.Leverage)
+		r.ticket = newReplayTicket(&r.sim)
 	}
 	r.sub, r.subCut, r.stepping = nil, 0, false
 	r.stepGen++
@@ -168,7 +169,7 @@ func (a *application) carriedReplay(iv string) replayState {
 	if to, _ := intervalOf(iv); !ok || s.ms >= to.ms {
 		step = ""
 	}
-	return replayState{active: true, sim: r.sim, step: step, stepGen: r.stepGen + 1, pending: p}
+	return replayState{active: true, ticket: r.ticket, sim: r.sim, step: step, stepGen: r.stepGen + 1, pending: p}
 }
 
 // replayPoint is where the replay has got to, for another timeframe of its
@@ -822,7 +823,7 @@ func (a *application) replayShortcuts() {
 		ui.Shortcut(0, ui.KeyEscape, a.cancelPicking)
 	}
 	if r.active && !r.picking {
-		ui.Shortcut(ui.Alt, ui.KeyJ, a.openReplayTicket)
+
 		ui.Shortcut(ui.Shift, ui.KeyRight, func() {
 			r.playing = false
 			a.replayStep(1)

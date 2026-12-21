@@ -7,26 +7,29 @@ import (
 	"strconv"
 	"strings"
 
-	mygostyle "github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
 )
 
 type replayTicket struct {
-	open                bool
+	open, visual        bool
+	x, y                float64
+	revision            int
+	err                 string
 	entry, sl, tp, risk string
 	capital, leverage   string
 }
 
+func newReplayTicket(sim *paperAccount) replayTicket {
+	return replayTicket{open: true, x: .02, y: .24, risk: "1", capital: fmt.Sprint(sim.Initial), leverage: fmt.Sprint(sim.Leverage)}
+}
+
 func (a *application) openReplayTicket() {
 	r := &a.replay
-	if !r.active || len(a.bars) == 0 || r.lead != nil {
-		return
-	}
-	r.playing = false
-	r.sim.ReportOpen = true
-	r.ticket = replayTicket{open: true, risk: "1", capital: fmt.Sprint(r.sim.Initial), leverage: fmt.Sprint(r.sim.Leverage)}
+	r.sim.ReportOpen = false
+	r.ticket.open = true
 	a.publishUI()
 }
 
@@ -88,75 +91,159 @@ func (a *paperAccount) submitPlan(f replayTicket, side int, mark float64, at int
 	return ""
 }
 
-func (a *application) replayOrderDialog(t *ui.Theme, k palette) {
-	r := &a.replay
+func (a *application) replayWindow(t *ui.Theme, k palette, cl *cell) {
+	r := &cl.replay
 	f := &r.ticket
-	closeForm := func() { f.open = false; r.sim.ReportOpen = false; a.publishUI() }
-	size := ui.Current().Size()
-	a.tradingModal("replay-plan", closeForm, func() bool { return f.open }, func(bg, panel ui.Element) {
-		bg.Style(mygostyle.Background(mygostyle.RGBA(0, 0, 0, 0.45)))
-		panel.Style(mygostyle.Width(func() float32 { return min(540, size.Get().Width-32) }), mygostyle.Height(func() float32 { return min(635, size.Get().Height-36) }), mygostyle.Background(k.bg), mygostyle.Radius(12))
-		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Children(func() {
-			dialogHeader(t, k, "回放下单", "关闭交易统计", closeForm)
-			ui.ScrollView().Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).Children(func() {
-				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(16, 24), mygostyle.Gap(10)).Children(func() {
-					if len(a.bars) == 0 {
-						return
+	type state struct {
+		visible, open, visual, fresh bool
+		rev, n                       int
+	}
+	tradeRegion(a, func() state {
+		return state{r.active && !r.picking && r.lead == nil && !r.restoring() && cl == a.activeCell() && len(cl.bars) > 0, f.open, f.visual, !r.sim.busy() && len(r.sim.Trades) == 0, f.revision, len(r.sim.Orders)}
+	}, func() {
+		if !r.active || r.picking || r.lead != nil || r.restoring() || cl != a.activeCell() || len(cl.bars) == 0 {
+			return
+		}
+		a.floatingBar(t, k, "replay-orders", &f.x, &f.y, lang.T("拖动委托窗口"), func(grip func()) {
+			if !f.open {
+				ui.Row().Style(s.Background(k.field), s.Radius(7), s.Align(s.Center)).Children(func() {
+					grip()
+					ui.Button(lang.T("回放下单")).Label(lang.T("展开委托")).OnClick(func() { f.open = true; a.publishUI() })
+				})
+				return
+			}
+			size := ui.Current().Size()
+			h := float32(270)
+			if !r.sim.busy() && len(r.sim.Trades) == 0 {
+				h += 36
+			}
+			h += float32(min(3, len(r.sim.Orders))) * 32
+			ui.Column().Key("order-window").Label(lang.T("回放委托窗口")).Style(s.Width(248), s.Height(func() float32 { return min(h, max(120, size.Get().Height-210)) }), s.Radius(10), s.Background(k.bg), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{Y: 5, Blur: 18, Color: s.RGBA(0, 0, 0, .24)})).Children(func() {
+				ui.Row().Style(s.Height(38), s.Padding(0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					grip()
+					ui.Text(lang.T("回放下单")).Style(s.Grow(1), s.FontWeight(600), s.FontSize(12), s.TextColor(t.Text))
+					label := "Visual"
+					if f.visual {
+						label = "✓ Visual"
 					}
-					mark := a.bars[len(a.bars)-1].C
-					ui.Text(fmt.Sprintf("%s   ·   %g   ·   %s", a.symbol, mark, xlsxTime(a.replayAt()))).Style(mygostyle.TextColor(k.accent))
-					for _, in := range []struct {
-						key, label string
-						dst        *string
-					}{
-						{"entry", "入场价（留空按市价，自动判断限价或止损单）", &f.entry},
-						{"sl", "止损", &f.sl}, {"tp", "目标价（留空按两倍止损距离）", &f.tp}, {"risk", "权益风险 %（含双边手续费）", &f.risk}} {
-						label := lang.T(in.label)
-						ui.Text(label).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted))
-						value := ui.NewSignal(*in.dst)
-						ui.TextInput(value).Key("plan-"+in.key).Label(label).OnChange(func() { *in.dst = value.Peek() }).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(30), mygostyle.Background(k.field))
-					}
-					if !r.sim.busy() && len(r.sim.Trades) == 0 {
-						ui.Row().Style(mygostyle.Gap(10)).Children(func() {
-							for _, opt := range []struct {
-								label string
-								dst   *string
-							}{{"初始资金", &f.capital}, {"杠杆", &f.leverage}} {
-								ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0)).Children(func() {
-									label := lang.T(opt.label)
-									ui.Text(label).Style(mygostyle.TextColor(t.TextMuted), mygostyle.FontSize(12))
+					ui.Button(label).Key("replay-visual").Label("Visual").Tooltip(lang.T("拖动图中价位")).OnClick(func() {
+						r.playing = false
+						f.err = ""
+						if !f.visual {
+							a.on(cl, func() { a.seedVisual(1) })
+						}
+						f.visual = !f.visual
+						a.publishUI()
+					})
+					ui.Button("−").Label(lang.T("收起委托")).OnClick(func() { f.open = false; a.publishUI() })
+				})
+				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(3, 10), s.Gap(6)).Children(func() {
+						field := func(key, label, placeholder string, val *string, col s.Color) {
+							ui.Row().Style(s.Height(29), s.Align(s.Center), s.Gap(4)).Children(func() {
+								ui.Text(lang.T(label)).Style(s.Width(68), s.TextColor(col), s.FontSize(12))
+								v := ui.NewSignal(*val)
+								ui.TextInput(v).Placeholder(lang.T(placeholder)).OnChange(func() { *val = v.Peek(); f.err = ""; r.playing = false; a.publishUI() }).Key("plan-"+key).Label(lang.T(label)).Style(s.Grow(1), s.MinWidth(0), s.Height(28), s.Background(k.field), s.FontSize(12), s.FontFeatures("tnum"))
+							})
+						}
+						field("entry", "入场价", "市价留空", &f.entry, k.accent)
+						field("sl", "SL", "—", &f.sl, k.down)
+						field("tp", "TP", "目标留空", &f.tp, k.up)
+						field("risk", "权益风险", "1", &f.risk, t.Text)
+						if !r.sim.busy() && len(r.sim.Trades) == 0 {
+							ui.Row().Style(s.Height(30), s.Align(s.Center), s.Gap(5)).Children(func() {
+								for _, opt := range []struct {
+									name string
+									dst  *string
+								}{{"初始资金", &f.capital}, {"杠杆", &f.leverage}} {
+									ui.Text(lang.T(opt.name)).Style(s.TextColor(t.TextMuted), s.FontSize(11))
 									v := ui.NewSignal(*opt.dst)
-									ui.TextInput(v).Label(label).OnChange(func() { *opt.dst = v.Peek() }).Style(mygostyle.Height(30), mygostyle.Width(mygostyle.Fill), mygostyle.Background(k.field))
+									ui.TextInput(v).OnChange(func() { *opt.dst = v.Peek(); f.err = ""; a.publishUI() }).Label(lang.T(opt.name)).Style(s.Grow(1), s.MinWidth(0), s.Height(27), s.FontSize(11), s.Background(k.field))
+								}
+							})
+						}
+						submit := func(side int) {
+							if !r.active || len(cl.bars) == 0 || r.stepping || r.restoring() {
+								return
+							}
+							r.playing = false
+							a.on(cl, func() {
+								if f.visual {
+									e, sl, tp := f.levels()
+									if e <= 0 || sl <= 0 || tp <= 0 {
+										f.err = lang.T("请检查方向、价格和风险比例")
+										return
+									}
+								}
+								f.err = r.sim.submitPlan(*f, side, cl.bars[len(cl.bars)-1].C, a.replayAt())
+							})
+							if f.err == "" {
+								f.visual = false
+								f.entry = ""
+								f.sl = ""
+								f.tp = ""
+							}
+							f.revision++
+							a.publishUI()
+						}
+						ui.Row().Style(s.Height(30), s.Gap(6)).Children(func() {
+							for _, side := range []int{1, -1} {
+								col := k.up
+								if side < 0 {
+									col = k.down
+								}
+								ui.Button(sideText(side)).Key(fmt.Sprintf("plan-%d", side)).Style(s.Grow(1), s.Background(col), s.TextColor(onColor(col))).OnClick(func() { submit(side) })
+							}
+							if f.visual {
+								ui.Button("⇅").Label(lang.T("反转方向")).OnClick(func() {
+									a.on(cl, func() { a.flipVisual() })
+									f.revision++
+									a.publishUI()
 								})
 							}
 						})
-					}
-					msg := ui.NewSignal("")
-					ui.DynamicOn(msg.Get, func(s string) {
-						if s != "" {
-							ui.Text(s).Style(mygostyle.TextColor(k.down))
-						}
-					})
-					ui.Row().Style(mygostyle.Gap(12)).Children(func() {
-						for _, side := range []int{1, -1} {
-							ui.PrimaryButton(sideText(side)).Key(fmt.Sprintf("plan-%d", side)).OnClick(func() {
-								if !r.active || len(a.bars) == 0 {
-									return
-								}
-								if err := r.sim.submitPlan(*f, side, a.bars[len(a.bars)-1].C, a.replayAt()); err != "" {
-									msg.Set(err)
-									return
-								}
-								closeForm()
-							})
-						}
-						ui.Button(lang.T("回放统计")).OnClick(func() { f.open = false; a.publishUI() })
-					})
-					tradeRegion(a, func() int { return len(r.sim.Orders) }, func() {
+						status := modelValue(a, func() string {
+							if f.err != "" {
+								return f.err
+							}
+							if len(cl.bars) == 0 {
+								return ""
+							}
+							mark := cl.bars[len(cl.bars)-1].C
+							if !f.visual {
+								return fmt.Sprintf("%s  ·  %g", cl.symbol, mark)
+							}
+							e, sl, tp := f.levels()
+							if !validPrice(e) || !validPrice(sl) || !validPrice(tp) || (sl-e)*(tp-e) >= 0 {
+								return lang.T("请检查方向、价格和风险比例")
+							}
+							kind := "Limit"
+							if (e-mark)*(tp-e) > 0 {
+								kind = "Stop"
+							} else if e == mark {
+								kind = "—"
+							}
+							dir := "Buy"
+							if sl > e {
+								dir = "Sell"
+							}
+							lev := r.sim.Leverage
+							if !r.sim.busy() && len(r.sim.Trades) == 0 {
+								lev, _ = strconv.ParseFloat(f.leverage, 64)
+							}
+							equity := r.sim.equity("", mark)
+							available := lev
+							if equity > 0 && r.sim.busy() {
+								available = r.sim.buyingPower("", mark) / equity
+							}
+							capPct := min(100, available*100*planRisk(e, sl)/(e*(1+paperFeeRate)))
+							return fmt.Sprintf("%s %s   ·   %.2f R   ·   Max %.2f%%", dir, kind, math.Abs((tp-e)/(e-sl)), math.Floor(capPct*100)/100)
+						})
+						ui.Text(status.Get).Style(s.TextColor(t.Text), s.FontSize(11), s.Width(s.Fill))
 						for _, o := range r.sim.Orders {
-							ui.Row().Style(mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
+							ui.Row().Style(s.Height(26), s.Align(s.Center)).Children(func() {
+								ui.Text(fmt.Sprintf("%s @ %g", orderText(o.Kind, o.Side), o.Price)).Style(s.Grow(1), s.TextColor(t.Text), s.FontSize(11))
 								ui.Button(lang.T("撤单")).Key(fmt.Sprintf("plan-cancel-%d", o.ID)).OnClick(func() { r.sim.cancel(o.ID); a.publishUI() })
-								ui.Text(fmt.Sprintf("%s @ %g   SL %g   TP %g", orderText(o.Kind, o.Side), o.Price, o.SL, o.TP)).Style(mygostyle.TextColor(t.Text), mygostyle.FontSize(12))
 							})
 						}
 					})

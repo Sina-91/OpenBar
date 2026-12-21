@@ -6,8 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
+	"candle/lang"
 	"candle/market"
 )
 
@@ -80,7 +79,7 @@ func TestReplayTicketUI(t *testing.T) {
 		t.Fatal(saved)
 	}
 	click(t, tt, "回放下单")
-	if !tt.HasText("止损") {
+	if !tt.HasText("SL") {
 		t.Fatal(tt.Texts())
 	}
 	a.replay.ticket.capital = "5000"
@@ -90,9 +89,90 @@ func TestReplayTicketUI(t *testing.T) {
 	if a.replay.sim.Initial != 5000 || a.replay.sim.Leverage != 10 || len(a.replay.sim.Positions) != 1 || a.replay.sim.Positions[0].SL != 1 || a.modalOpen() {
 		t.Fatal("ticket did not submit")
 	}
-	press(tt, ui.Alt, ui.KeyJ)
-	tt.Frame()
+	click(t, tt, "收起委托")
+	click(t, tt, "展开委托")
 	if !a.replay.ticket.open {
-		t.Fatal("ticket shortcut")
+		t.Fatal("ticket restore")
+	}
+}
+func TestVisualReplayDrag(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, true)
+	click(t, tt, "回放")
+	tt.ClickAt(testPoint(barX(a, len(a.bars)-80), chartTop(a)+200))
+	tt.Frame()
+	tt.Frame()
+	if !a.replay.ticket.open || a.modalOpen() {
+		t.Fatal("expected floating order panel")
+	}
+	click(t, tt, "Visual")
+	shot(t, tt, "visual")
+	for _, part := range []paperPart{partEntry, partPlanSL, partPlanTP} {
+		found := false
+		for _, h := range a.paperHits {
+			if h.part != part || h.r.H < 15 {
+				continue
+			}
+			found = true
+			f := a.replay.ticket
+			dragPlot(tt, a, h.r.X+h.r.W/2, h.r.Y+10, 0, 9)
+			tt.Frame()
+			if f.entry == a.replay.ticket.entry && f.sl == a.replay.ticket.sl && f.tp == a.replay.ticket.tp {
+				t.Fatalf("drag failed %v %+v", h, a.replay.ticket)
+			}
+			break
+		}
+		if !found {
+			t.Fatalf("no handle %d %+v", part, a.paperHits)
+		}
+	}
+	if a.replay.sim.busy() {
+		t.Fatal("drag submitted")
+	}
+	a.replay.ticket.risk = "0.01"
+	click(t, tt, "买")
+	if len(a.replay.sim.Orders) != 1 {
+		t.Fatalf("missing order %+v", a.replay.ticket)
+	}
+	old := a.replay.sim.Orders[0]
+	for _, h := range a.paperHits {
+		if h.id == old.ID && h.part == partPlanTP && h.r.H > 15 {
+			dragPlot(tt, a, h.r.X+h.r.W/2, h.r.Y+10, 0, 10)
+			break
+		}
+	}
+	if a.replay.sim.Orders[0].TP == old.TP {
+		t.Fatal("pending TP")
+	}
+	click(t, tt, "步进")
+}
+
+func TestVisualEnglishWindow(t *testing.T) {
+	lang.Set("en")
+	t.Cleanup(func() { lang.Set("") })
+	a := testApp()
+	tt := newTester(a, true)
+	click(t, tt, "Replay")
+	tt.ClickAt(testPoint(barX(a, len(a.bars)-80), chartTop(a)+200))
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "Visual")
+	tt.MoveTo(testPoint(1319, 819))
+	tt.Frame()
+	shot(t, tt, "Replay-Visual")
+	before := a.replay.ticket
+	click(t, tt, "Reverse")
+	e, sl, tp := a.replay.ticket.levels()
+	if sl <= e || tp >= e || before.entry != a.replay.ticket.entry {
+		t.Fatal("reverse")
+	}
+	for _, s := range tt.Texts() {
+		if han(s) {
+			t.Fatal(s)
+		}
+	}
+	click(t, tt, "Visual")
+	if a.replay.ticket.visual {
+		t.Fatal("visual toggle")
 	}
 }

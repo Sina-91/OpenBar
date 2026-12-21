@@ -753,7 +753,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 				cursor = mygostyle.CursorDefault
 			case a.drag == dragNone && over && a.tool == "" && a.creating == nil && tagPart != partNone:
 				cursor = mygostyle.CursorPointer
-				if tagPart == partSL || tagPart == partTP {
+				if tagPart == partSL || tagPart == partTP || tagPart >= partEntry {
 					cursor = mygostyle.CursorResizeNS
 				}
 			case a.tool == "" && a.creating == nil && over && hy < a.plotH && a.mapReady():
@@ -968,6 +968,7 @@ func (a *application) chart(t *ui.Theme, k palette) {
 					a.on(cl, func() { a.replayBar(t, k, w) })
 				}
 			})
+			a.replayWindow(t, k, cl)
 			a.paperBar(t, k)
 			a.realTradingBar(t, k)
 			a.realTradingOverlay(t, k)
