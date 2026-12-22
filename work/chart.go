@@ -648,7 +648,7 @@ func appendDayBreaks(out []dayBreak, bars []market.Bar, from, to int, ivMs int64
 // of what TradFi perpetuals trade (market.ZhNames: 比特币, 海力士), or of the
 // US stock they follow (英伟达 NVDAUSDT.P).
 func searchAll(query string, pairs []market.Ticker, futures, stocks, found []market.Instrument, limit int) []market.Ticker {
-	norm := strings.NewReplacer("/", "", "-", "", " ", "")
+	norm := strings.NewReplacer("/", "", "-", "", " ", "", "_", "")
 	q := strings.ToUpper(norm.Replace(query))
 	if q == "" {
 		return nil
@@ -766,6 +766,11 @@ func searchAll(query string, pairs []market.Ticker, futures, stocks, found []mar
 			from = 1
 		}
 		r := rankOf(code)
+		if strings.HasPrefix(q, "LBANK:") {
+			r = rankOf(t.Symbol)
+		} else if perp && strings.HasSuffix(q, ".P") {
+			r = rankOf(code + ".P")
+		}
 		// The coin itself, in whatever money (BTCUSDT, BTCFDUSD, BTCTRY), and
 		// 1000PEPEUSDT.P as PEPE.
 		base, _ := splitPair(code)
@@ -924,7 +929,7 @@ var popularByCode = func() map[string]struct{ Zh, Py string } {
 
 // quoteAssets are the money Binance's pairs are priced in, the stablecoins
 // first, for telling a pair's coin from its money by the name's end.
-var quoteAssets = []string{"FDUSD", "USDT", "USDC", "TUSD", "USD1", "DAI", "BTC", "ETH", "BNB",
+var quoteAssets = []string{"FDUSD", "USDT", "USDC", "VUSD", "USDE", "USDG", "TUSD", "USD1", "DAI", "BTC", "ETH", "BNB",
 	"EUR", "TRY", "BRL", "JPY", "IDR", "ARS", "MXN", "PLN", "RON", "ZAR", "UAH", "COP", "CZK"}
 
 // splitPair tells a pair's coin from its money: BTCIDR is BTC in IDR.

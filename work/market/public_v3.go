@@ -93,6 +93,29 @@ func (v publicV3) pairs(ctx context.Context) ([]bankPair, error) {
 	err := v.lbank(ctx, "symbols", map[string]any{}, &pairs)
 	return slices.DeleteFunc(pairs, func(p bankPair) bool { return p.Status != "online" }), err
 }
+
+// LBankCatalog lists active symbols without waiting for batched 24h quotes.
+func LBankCatalog(ctx context.Context, h *http.Client, linear bool) ([]Ticker, error) {
+	v := publicV3{HTTP: h, bank: true, perp: linear}
+	pairs, err := v.pairs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	out := make([]Ticker, 0, len(pairs))
+	for _, p := range pairs {
+		id := v.id(p.Symbol)
+		if p.Symbol != "" && !seen[id] {
+			out = append(out, Ticker{Symbol: id})
+			seen[id] = true
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("empty LBank catalog")
+	}
+	return out, nil
+}
+
 func (v publicV3) Symbols(ctx context.Context, names ...string) ([]Symbol, error) {
 	byID := map[string]Symbol{}
 	if v.bank {

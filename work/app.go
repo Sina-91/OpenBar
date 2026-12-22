@@ -1924,6 +1924,9 @@ func (a *application) loadPerps() {
 func fetchOtherTickers(ctx context.Context, h *http.Client) ([]market.Ticker, error) {
 	feeds := make([]market.Crypto, 0, 2*(len(market.Exchanges)-1))
 	for _, ex := range market.Exchanges[1:] {
+		if ex.Prefix == "LBANK:" {
+			continue
+		} // loaded independently in loadExchanges
 		if ex.Spot != nil {
 			feeds = append(feeds, ex.Spot(h))
 		}
@@ -1970,20 +1973,31 @@ func (a *application) loadExchanges() {
 		a.others = cached
 		a.searchGen++
 	}
-	a.spawn(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		all, err := a.othersFetch(ctx)
-		a.post(func() {
-			defer a.publishUI()
-			if err != nil {
-				return // the old list stays, without prices, until the venues answer
+	// Each callback replaces only its own part of the cache. A failed
+	// request leaves the last successful list for that market intact.
+	refresh := func(fetch func(context.Context) ([]market.Ticker, error), belongs func(market.Ticker) bool) {
+		a.spawn(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			list, err := fetch(ctx)
+			if err != nil || len(list) == 0 {
+				return
 			}
-			a.others = all
-			a.searchGen++
-			a.writeTickerCache(file, all)
+			a.post(func() {
+				a.others = append(slices.DeleteFunc(a.others, belongs), list...)
+				a.searchGen++
+				a.writeTickerCache(file, a.others)
+				a.publishUI()
+			})
 		})
-	})
+	}
+	bank := func(t market.Ticker) bool { return strings.HasPrefix(t.Symbol, "LBANK:") }
+	refresh(a.othersFetch, func(t market.Ticker) bool { return !bank(t) })
+	for _, linear := range []bool{false, true} {
+		refresh(func(ctx context.Context) ([]market.Ticker, error) {
+			return market.LBankCatalog(ctx, a.bin.HTTP, linear)
+		}, func(t market.Ticker) bool { return bank(t) && market.IsPerp(t.Symbol) == linear })
+	}
 }
 
 // loadAll fetches every Binance market once, for the search, the last

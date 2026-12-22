@@ -374,6 +374,9 @@ func (a *application) pickRow(t *ui.Theme, k palette, sym string) {
 			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(4), mygostyle.Align(mygostyle.Start)).Children(func() {
 				name := []ui.Span{{Text: base, Style: mygostyle.Of(mygostyle.FontSize(17), mygostyle.FontWeight(500), mygostyle.TextColor(k.text))}}
 				if !listed && quote != "" {
+					if strings.HasPrefix(sym, "LBANK:") && market.IsPerp(sym) {
+						quote += ".P"
+					}
 					name = append(name, ui.Span{Text: suffix(quote), Style: mygostyle.Of(mygostyle.FontSize(15), mygostyle.TextColor(t.TextMuted))})
 				}
 				ui.Spans(name).Style(mygostyle.Shrink(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
