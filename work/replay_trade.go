@@ -313,7 +313,7 @@ func (a *application) buildPaperReportDialog(t *ui.Theme, k palette) {
 					st := sim.stats(valued, price)
 
 					ui.Column().Style(mygostyle.Width(mygostyle.Fill)).Children(func() {
-						sub := lang.F("初始资金 %s · 杠杆 %s · 手续费 %s", formatWholeUSD(st.Initial), leverageText(sim.Leverage), "0.04%")
+						sub := lang.F("初始资金 %s · 杠杆 %s · 手续费 %s", formatWholeUSD(st.Initial), leverageText(sim.Leverage), sim.costLabel())
 						if !live { // the live account trades many markets
 							base, _ := a.names(reportSymbol)
 							iv, _ := intervalOf(a.interval)
@@ -434,6 +434,10 @@ func (a *application) buildPaperReportDialog(t *ui.Theme, k palette) {
 			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(56), mygostyle.NoShrink(true), mygostyle.Padding(0, 24), mygostyle.Gap(10), mygostyle.Align(mygostyle.Center), mygostyle.BorderColor(k.line), mygostyle.BorderWidth(1, 0, 0, 0)).Children(func() {
 				ui.Button(lang.T("重置模拟账户")).Key("replay-reset-sim").OnClick(func() {
 					sim.reset()
+					if !live {
+						a.replay.history = nil
+						a.replay.ticket = newReplayTicket(sim)
+					}
 					a.publishUI()
 					if live {
 						a.save()
@@ -441,6 +445,7 @@ func (a *application) buildPaperReportDialog(t *ui.Theme, k palette) {
 				})
 				if !live {
 					ui.PrimaryButton(lang.T("回放下单")).Key("replay-ticket").OnClick(a.openReplayTicket)
+					ui.Button("HTML").Key("replay-statement").OnClick(a.exportStatement)
 					ui.Button("CSV").Key("replay-csv").OnClick(func() { a.replayCSV(sim) })
 				}
 				ui.Button(lang.T("导出 Excel")).Key("replay-report-export-excel").Label(lang.T("把模拟交易记录导出为 Excel 文件")).OnClick(func() {

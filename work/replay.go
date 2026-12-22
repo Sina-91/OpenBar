@@ -37,6 +37,7 @@ var replaySpeeds = []float64{0.5, 1, 2, 5, 10}
 // replayState is a chart's replay. picking and active go together while a
 // new bar is picked during a replay, whose cut stays till one is.
 type replayState struct {
+	history []replayFrame
 	ticket  replayTicket
 	picking bool         // the next click on the chart picks the bar to cut at
 	active  bool         // the chart shows full up to cut
@@ -143,9 +144,23 @@ func (a *application) cutAt(i int) {
 		r.sim = newPaperAccount(a.set.Paper.Acct.Initial, a.set.Paper.Acct.Leverage)
 		r.ticket = newReplayTicket(&r.sim)
 	}
+	target := min(max(i, 0), len(r.full)-2)
+	if !starting {
+		if target < r.cut {
+			r.rewind(r.barEnd(target), r.full[target].C)
+		} else {
+			r.remember(a.replayAt())
+			if r.subbed() {
+				a.leaveSubSteps()
+			}
+			for j := r.cut + 1; j <= target; j++ {
+				r.advance(r.full[j])
+			}
+		}
+	}
 	r.sub, r.subCut, r.stepping = nil, 0, false
 	r.stepGen++
-	r.cut = min(max(i, 0), len(r.full)-2)
+	r.cut = target
 	r.active, r.picking, r.playing = true, false, false
 	a.bars = slices.Clone(r.full[:r.cut+1])
 	r.sim.mark("", a.bars[len(a.bars)-1].C)
@@ -163,13 +178,14 @@ func (a *application) cutAt(i int) {
 // account, its step while still smaller than iv, and where it had got to.
 func (a *application) carriedReplay(iv string) replayState {
 	r := &a.replay
+	r.remember(a.replayAt())
 	p := a.replayPoint()
 	step := r.step
 	s, ok := intervalOf(step)
 	if to, _ := intervalOf(iv); !ok || s.ms >= to.ms {
 		step = ""
 	}
-	return replayState{active: true, ticket: r.ticket, sim: r.sim, step: step, stepGen: r.stepGen + 1, pending: p}
+	return replayState{active: true, history: r.history, ticket: r.ticket, sim: r.sim, step: step, stepGen: r.stepGen + 1, pending: p}
 }
 
 // replayPoint is where the replay has got to, for another timeframe of its
@@ -411,17 +427,6 @@ func (a *application) replayEndAt() int64 {
 	return r.full[r.cut].T + 1
 }
 
-// firstCut is the furthest back the replay may step: to the bar holding the
-// paper account's newest trade or order, which would not have happened yet
-// before it.
-func (r *replayState) firstCut() int {
-	lock := r.sim.lockedAt()
-	if lock == 0 {
-		return 0
-	}
-	return max(sort.Search(len(r.full), func(i int) bool { return r.full[i].T > lock })-1, 0)
-}
-
 // replayStep shows by bars more, or fewer for a negative by; false where
 // there are none. The paper account trades through each bar stepped to.
 func (a *application) replayStep(by int) bool {
@@ -435,27 +440,34 @@ func (a *application) replayStep(by int) bool {
 		return false
 	}
 	if r.subbed() {
-		i := min(max(r.subCut+by, r.firstSub()), len(r.sub)-1)
+		i := min(max(r.subCut+by, 0), len(r.sub)-1)
 		if i == r.subCut {
 			return false
 		}
+		if i < r.subCut {
+			r.rewind(r.sub[i].T, r.sub[i].C)
+		} else {
+			r.remember(a.replayAt())
+		}
 		for _, b := range r.sub[min(r.subCut+1, i+1) : i+1] {
-			r.sim.onBar("", b)
+			r.advance(b)
 		}
 		r.subCut = i
 		a.showSub()
 		return true
 	}
-	cut := min(max(r.cut+by, r.firstCut()), len(r.full)-1)
+	cut := min(max(r.cut+by, 0), len(r.full)-1)
 	if cut == r.cut {
 		return false
 	}
 	if cut > r.cut {
+		r.remember(a.replayAt())
 		for _, b := range r.full[r.cut+1 : cut+1] {
-			r.sim.onBar("", b)
+			r.advance(b)
 		}
 		a.bars = append(a.bars, r.full[r.cut+1:cut+1]...)
 	} else {
+		r.rewind(r.barEnd(cut), r.full[cut].C)
 		a.bars = a.bars[:cut+1]
 	}
 	r.cut = cut

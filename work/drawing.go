@@ -65,6 +65,7 @@ type drawing struct {
 	// set; their colors or its own; reversed; the levels' text (0 the
 	// values, 1 percent, 2 none) and which side it is on (0 left, 1 right);
 	// the line between its points.
+	Targets   int        `json:",omitzero"`
 	Levels    []fibLevel `json:",omitzero"`
 	OneColor  bool       `json:",omitzero"`
 	Reverse   bool       `json:",omitzero"`
@@ -114,6 +115,7 @@ var drawTools = []drawTool{
 	{"triangle", "三角形", 3, svg("<path d='M8 2.8 13.5 13H2.5z'/>")},
 	{"curve", "曲线", 3, svg("<path d='M2.5 12Q8 2 13.5 12'/>")},
 	{"double_curve", "双曲线", 4, svg("<path d='M2 12C5 2 11 14 14 4'/>")},
+	{"risk_steps", "整数风险阶梯", 2, svg("<path d='M2 3h12M2 7h12M2 11h12M2 15h12M4 15V3'/>")},
 	{"fib", "斐波那契回撤", 2, svg("<path d='M2 3h12M2 6h12M2 8.5h12M2 13h12'/>")},
 	{"fib_channel", "斐波那契通道", 3, svg("<path d='M2 7.5 7.5 2M2 11 11 2M2 14.5 14.5 2M5.5 14.5 14.5 5.5'/>")},
 	{"gann_box", "江恩箱", 2, svg("<rect x='2.5' y='2.5' width='11' height='11'/><path d='M2.5 13.5 13.5 2.5M2.5 2.5l11 11M8 2.5v11M2.5 8h11' stroke-width='.8'/>")},
@@ -166,6 +168,9 @@ func findTool(tools []drawTool, kind string) (drawTool, bool) {
 // point, 1 at its first, or the other way reversed.
 func fibPrice(d *drawing, v float64) float64 {
 	p0, p1 := d.Pts[0].P, d.Pts[1].P
+	if d.Kind == "risk_steps" {
+		return p0 + v*(p0-p1)
+	}
 	if d.Reverse {
 		p0, p1 = p1, p0
 	}
@@ -431,7 +436,7 @@ func (a *application) hits(m mapper, d *drawing, x, y float32) bool {
 		_, ys := m.xy(d.Pts[2])
 		x3, _ := m.xy(d.Pts[3])
 		return inside(x0, y1, x3, ys)
-	case "fib":
+	case "fib", "risk_steps":
 		if fibTrendOn(d) && near(x0, y0, x1, y1) {
 			return true
 		}
@@ -818,7 +823,7 @@ func (a *application) drawOne(p *ui.Painter, plot ui.Rect, m mapper, k palette, 
 			l.lineTo(q[0], q[1])
 		}
 		l.flush()
-	case "fib":
+	case "fib", "risk_steps":
 		a.drawFib(p, plot, m, d, x0, y0, x1, y1, col, w)
 	case "fib_channel":
 		a.drawFibChannel(p, plot, m, d, x0, y0, x1, y1, col, w)
@@ -922,7 +927,7 @@ func (a *application) drawFib(p *ui.Painter, plot ui.Rect, m mapper, d *drawing,
 func shownLevels(d *drawing) []fibLevel {
 	var on []fibLevel
 	for _, lv := range fibLevels(d) {
-		if !lv.Off {
+		if !lv.Off && (d.Kind != "risk_steps" || validPrice(fibPrice(d, lv.V))) {
 			on = append(on, lv)
 		}
 	}

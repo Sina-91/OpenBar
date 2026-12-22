@@ -14,16 +14,22 @@ import (
 )
 
 type replayTicket struct {
-	open, visual        bool
-	x, y                float64
-	revision            int
-	err                 string
-	entry, sl, tp, risk string
-	capital, leverage   string
+	hideHistory                            bool
+	page, mode                             int
+	wide, locked                           bool
+	ratio                                  float64
+	units, commission, spread, trail, note string
+	preset                                 *replayPreset
+	open, visual                           bool
+	x, y                                   float64
+	revision                               int
+	err                                    string
+	entry, sl, tp, risk                    string
+	capital, leverage                      string
 }
 
 func newReplayTicket(sim *paperAccount) replayTicket {
-	return replayTicket{open: true, x: .02, y: .24, risk: "1", capital: fmt.Sprint(sim.Initial), leverage: fmt.Sprint(sim.Leverage)}
+	return replayTicket{units: "1", commission: "0.04", spread: "0", trail: "1", open: true, x: .02, y: .24, risk: "1", capital: fmt.Sprint(sim.Initial), leverage: fmt.Sprint(sim.Leverage)}
 }
 
 func (a *application) openReplayTicket() {
@@ -33,8 +39,8 @@ func (a *application) openReplayTicket() {
 	a.publishUI()
 }
 
-func planRisk(entry, sl float64) float64 {
-	return math.Abs(entry-sl) + (entry+sl)*paperFeeRate
+func (a *paperAccount) planRisk(entry, sl float64) float64 {
+	return math.Abs(entry-sl) + a.cost(entry) + a.cost(sl)
 }
 
 func (a *paperAccount) attachPlan(sl, tp float64) paperPosition {
@@ -54,7 +60,7 @@ func (a *paperAccount) submitPlan(f replayTicket, side int, mark float64, at int
 	if strings.TrimSpace(f.tp) == "" {
 		tp = entry + 2*(entry-sl)
 	}
-	if !validPrice(mark) || !validPrice(entry) || !validPrice(sl) || !validPrice(tp) || !validPrice(risk) || risk > 100 || (side != 1 && side != -1) || !stopFits(side, true, sl, entry) || !stopFits(side, false, tp, entry) || (!market && entry == mark) {
+	if !validPrice(mark) || !validPrice(entry) || !validPrice(sl) || !validPrice(tp) || !validPrice(risk) || (f.mode == 0 && risk > 100) || (side != 1 && side != -1) || !stopFits(side, true, sl, entry) || !stopFits(side, false, tp, entry) || (!market && entry == mark) {
 		return lang.T("请检查方向、价格和风险比例")
 	}
 	original := a
@@ -65,11 +71,17 @@ func (a *paperAccount) submitPlan(f replayTicket, side int, mark float64, at int
 		}
 		if capital != a.Initial || lev != a.Leverage {
 			next := newPaperAccount(capital, lev)
+			next.Costs = a.Costs
 			a = &next
 		}
 	}
-	qty := a.equity("", mark) * (risk / 100) / planRisk(entry, sl)
-	if !validPrice(qty) || qty*entry < 1e-6 || qty*entry*(1+paperFeeRate) > a.buyingPower("", mark) {
+	qty := a.equity("", mark) * (risk / 100) / a.planRisk(entry, sl)
+	if f.mode == 1 {
+		qty = risk / a.planRisk(entry, sl)
+	} else if f.mode == 2 {
+		qty = risk * number(f.units)
+	}
+	if !validPrice(qty) || qty*entry < 1e-6 || qty*(entry+a.cost(entry)) > a.buyingPower("", mark) {
 		return lang.T("可用保证金不够，开不了新仓")
 	}
 	if market {
@@ -96,10 +108,10 @@ func (a *application) replayWindow(t *ui.Theme, k palette, cl *cell) {
 	f := &r.ticket
 	type state struct {
 		visible, open, visual, fresh bool
-		rev, n                       int
+		rev, n, positions            int
 	}
 	tradeRegion(a, func() state {
-		return state{r.active && !r.picking && r.lead == nil && !r.restoring() && cl == a.activeCell() && len(cl.bars) > 0, f.open, f.visual, !r.sim.busy() && len(r.sim.Trades) == 0, f.revision, len(r.sim.Orders)}
+		return state{r.active && !r.picking && r.lead == nil && !r.restoring() && cl == a.activeCell() && len(cl.bars) > 0, f.open, f.visual, !r.sim.busy() && len(r.sim.Trades) == 0, f.revision, len(r.sim.Orders), len(r.sim.Positions)}
 	}, func() {
 		if !r.active || r.picking || r.lead != nil || r.restoring() || cl != a.activeCell() || len(cl.bars) == 0 {
 			return
@@ -113,12 +125,17 @@ func (a *application) replayWindow(t *ui.Theme, k palette, cl *cell) {
 				return
 			}
 			size := ui.Current().Size()
-			h := float32(270)
+			h := float32(428)
+			width := float32(292)
+			if f.wide {
+				width = 372
+				h += 64
+			}
 			if !r.sim.busy() && len(r.sim.Trades) == 0 {
 				h += 36
 			}
 			h += float32(min(3, len(r.sim.Orders))) * 32
-			ui.Column().Key("order-window").Label(lang.T("回放委托窗口")).Style(s.Width(248), s.Height(func() float32 { return min(h, max(120, size.Get().Height-210)) }), s.Radius(10), s.Background(k.bg), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{Y: 5, Blur: 18, Color: s.RGBA(0, 0, 0, .24)})).Children(func() {
+			ui.Column().Key("order-window").Label(lang.T("回放委托窗口")).Style(s.Width(width), s.Height(func() float32 { return min(h, max(120, size.Get().Height-210)) }), s.Radius(10), s.Background(k.bg), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{Y: 5, Blur: 18, Color: s.RGBA(0, 0, 0, .24)})).Children(func() {
 				ui.Row().Style(s.Height(38), s.Padding(0, 8), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					grip()
 					ui.Text(lang.T("回放下单")).Style(s.Grow(1), s.FontWeight(600), s.FontSize(12), s.TextColor(t.Text))
@@ -137,8 +154,13 @@ func (a *application) replayWindow(t *ui.Theme, k palette, cl *cell) {
 					})
 					ui.Button("−").Label(lang.T("收起委托")).OnClick(func() { f.open = false; a.publishUI() })
 				})
+				a.deskTabs(cl, k)
 				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Padding(3, 10), s.Gap(6)).Children(func() {
+						if f.page != 0 {
+							a.deskBody(cl, t, k)
+							return
+						}
 						field := func(key, label, placeholder string, val *string, col s.Color) {
 							ui.Row().Style(s.Height(29), s.Align(s.Center), s.Gap(4)).Children(func() {
 								ui.Text(lang.T(label)).Style(s.Width(68), s.TextColor(col), s.FontSize(12))
@@ -149,7 +171,7 @@ func (a *application) replayWindow(t *ui.Theme, k palette, cl *cell) {
 						field("entry", "入场价", "市价留空", &f.entry, k.accent)
 						field("sl", "SL", "—", &f.sl, k.down)
 						field("tp", "TP", "目标留空", &f.tp, k.up)
-						field("risk", "权益风险", "1", &f.risk, t.Text)
+						field("risk", []string{"权益风险", "Cash", "Lots"}[f.mode], "1", &f.risk, t.Text)
 						if !r.sim.busy() && len(r.sim.Trades) == 0 {
 							ui.Row().Style(s.Height(30), s.Align(s.Center), s.Gap(5)).Children(func() {
 								for _, opt := range []struct {
@@ -162,6 +184,33 @@ func (a *application) replayWindow(t *ui.Theme, k palette, cl *cell) {
 								}
 							})
 						}
+						deskRow(func() {
+							deskBtn("Market", func() { f.visual = false; f.entry = ""; f.err = ""; f.revision++; a.publishUI() })
+							deskBtn("Pending", func() {
+								r.playing = false
+								a.on(cl, func() { a.seedVisual(1) })
+								f.visual = true
+								f.revision++
+								a.publishUI()
+							})
+							lock := "Lock R"
+							if f.locked {
+								lock = "Unlock R"
+							}
+							deskBtn(lock, func() {
+								if !f.locked {
+									e, sl, tp := f.levels()
+									if e <= 0 || sl <= 0 || tp <= 0 || (sl-e)*(tp-e) >= 0 {
+										a.notify("Set visual levels first", "")
+										return
+									}
+									f.ratio = math.Abs((tp - e) / (e - sl))
+								}
+								f.locked = !f.locked
+								f.revision++
+								a.publishUI()
+							})
+						})
 						submit := func(side int) {
 							if !r.active || len(cl.bars) == 0 || r.stepping || r.restoring() {
 								return
@@ -179,6 +228,7 @@ func (a *application) replayWindow(t *ui.Theme, k palette, cl *cell) {
 							})
 							if f.err == "" {
 								f.visual = false
+								f.locked = false
 								f.entry = ""
 								f.sl = ""
 								f.tp = ""
@@ -236,7 +286,7 @@ func (a *application) replayWindow(t *ui.Theme, k palette, cl *cell) {
 							if equity > 0 && r.sim.busy() {
 								available = r.sim.buyingPower("", mark) / equity
 							}
-							capPct := min(100, available*100*planRisk(e, sl)/(e*(1+paperFeeRate)))
+							capPct := min(100, available*100*r.sim.planRisk(e, sl)/(e+r.sim.cost(e)))
 							return fmt.Sprintf("%s %s   ·   %.2f R   ·   Max %.2f%%", dir, kind, math.Abs((tp-e)/(e-sl)), math.Floor(capPct*100)/100)
 						})
 						ui.Text(status.Get).Style(s.TextColor(t.Text), s.FontSize(11), s.Width(s.Fill))
@@ -248,6 +298,7 @@ func (a *application) replayWindow(t *ui.Theme, k palette, cl *cell) {
 						}
 					})
 				})
+				a.deskFooter(cl, t, k)
 			})
 		})
 	})

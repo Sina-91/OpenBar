@@ -59,7 +59,7 @@ func replayAnalysis(sim *paperAccount, sheets []xlsxSheet) []xlsxSheet {
 		}
 		var sl, tp, risk, r any = "", "", "", ""
 		if tr.PlanSL > 0 && tr.Qty > 0 {
-			v := tr.Qty * planRisk(tr.Entry, tr.PlanSL)
+			v := tr.Qty * sim.planRisk(tr.Entry, tr.PlanSL)
 			sl, tp, risk, r = tr.PlanSL, tr.PlanTP, v, tr.PnL/v
 		}
 		rows[i+1] = append(rows[i+1], sl, tp, risk, r, float64(tr.ExitTime-tr.EntryTime)/60000, total.net)

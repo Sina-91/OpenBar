@@ -214,8 +214,8 @@ func TestReplayLiquidates(t *testing.T) {
 	if len(a.replay.sim.Trades) != 1 || a.replay.sim.Trades[0].Why != exitLiquidated {
 		t.Fatalf("after the fall: %+v", a.replay.sim)
 	}
-	if a.replayStep(-1) || a.replay.cut != 41 {
-		t.Fatalf("stepped back past the liquidation to %d", a.replay.cut)
+	if !a.replayStep(-1) || a.replay.cut != 40 || len(a.replay.sim.Trades) != 0 || len(a.replay.sim.Positions) != 1 {
+		t.Fatalf("failed to restore position before liquidation to %d", a.replay.cut)
 	}
 }
 

@@ -445,6 +445,7 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 	c := ui.Current()
 	if !a.symSearch {
 		if a.symShown { // closed by Escape or a click beside it
+			a.watchAdding = false
 			a.symShown, a.exMenu = false, false
 			a.symSearchCompare, a.symTab = false, -1
 			a.pendTab = nil // a tab left unpicked is not made
@@ -474,6 +475,9 @@ func (a *application) symbolSearch(t *ui.Theme, k palette) {
 			var field ui.Element
 			ui.Row().Key("pick-field").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(70), mygostyle.NoShrink(true), mygostyle.Padding(22, 20, 12, 28), mygostyle.Gap(14), mygostyle.Align(mygostyle.Center)).Children(func() {
 				ui.Icon(searchIcon).Style(mygostyle.Width(22), mygostyle.Height(22), mygostyle.TextColor(t.TextMuted), mygostyle.NoShrink(true))
+				if a.watchAdding {
+					ui.Text(lang.T("添加品种到自选")).Style(mygostyle.FontSize(14), mygostyle.TextColor(k.accent))
+				}
 				field = a.searchField(t, k, pickFont)
 				if first {
 					field.AutoFocus()

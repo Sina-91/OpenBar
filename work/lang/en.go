@@ -2,6 +2,20 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+  "添加品种到自选": "Add symbols to watchlist",
+  "整数风险阶梯": "Risk ladder (1R, 2R, 3R…)",
+  "目标数量": "Target count",
+  "发送前确认": "Review before sending",
+  "取消发送": "Cancel send",
+  "仅发送文字": "Send text only",
+  "发送文字和图表": "Send with chart",
+  "检查价格和目标数量": "Check prices and target count",
+  "检查机器人令牌和聊天编号": "Check bot token and chat ID",
+  "已发送至 Telegram": "Sent to Telegram",
+  "未确认发送成功，请检查 Telegram": "Delivery unconfirmed. Check Telegram before retrying.",
+  "机器人令牌（仅本次运行）": "Bot token (this session only)",
+  "聊天编号或频道用户名": "Chat ID or @channel",
+  "图表截图不可用": "Chart image unavailable",
  "回放委托窗口":"Replay orders",
  "拖动委托窗口":"Move orders",
  "入场价":"Entry",

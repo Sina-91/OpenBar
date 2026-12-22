@@ -73,13 +73,6 @@ func (a *application) showSub() {
 	r.cut = b
 }
 
-// firstSub is the furthest back the replay may step by sub-bars: to the one
-// the paper account last acted at.
-func (r *replayState) firstSub() int {
-	lock := r.sim.lockedAt()
-	return max(sort.Search(len(r.sub), func(i int) bool { return r.sub[i].T > lock })-1, 0)
-}
-
 // atEnd is whether the replay has nothing more to step to; atStart nothing
 // before.
 func (r *replayState) atEnd() bool {
@@ -91,9 +84,9 @@ func (r *replayState) atEnd() bool {
 
 func (r *replayState) atStart() bool {
 	if r.subbed() {
-		return r.subCut <= r.firstSub()
+		return r.subCut <= 0
 	}
-	return r.cut <= r.firstCut()
+	return r.cut <= 0
 }
 
 // setReplayStep has the replay step by bars of key, "" for the chart's.
@@ -120,9 +113,10 @@ func (a *application) leaveSubSteps() {
 	if !r.subbed() {
 		return
 	}
+	r.remember(a.replayAt())
 	b := r.bucket(r.subCut)
 	for i := r.subCut + 1; i < len(r.sub) && r.bucket(i) == b; i++ {
-		r.sim.onBar("", r.sub[i])
+		r.advance(r.sub[i])
 	}
 	r.sub, r.subCut, r.cut = nil, 0, b
 	a.bars = slices.Clone(r.full[:b+1])

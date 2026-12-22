@@ -75,6 +75,7 @@ func (a *application) moveReplayLevel(g paperGrab, mark float64) {
 		if !f.visual {
 			return
 		}
+		old, sl, tp := f.levels()
 		switch g.part {
 		case partEntry:
 			f.entry = levelString(g.price)
@@ -82,6 +83,17 @@ func (a *application) moveReplayLevel(g paperGrab, mark float64) {
 			f.sl = levelString(g.price)
 		case partPlanTP:
 			f.tp = levelString(g.price)
+		}
+		if f.locked && f.ratio > 0 {
+			switch g.part {
+			case partEntry:
+				f.sl = levelString(a.roundPrice(a.symbol, sl+g.price-old))
+				f.tp = levelString(a.roundPrice(a.symbol, tp+g.price-old))
+			case partPlanSL:
+				f.tp = levelString(a.roundPrice(a.symbol, old+(old-g.price)*f.ratio))
+			case partPlanTP:
+				f.sl = levelString(a.roundPrice(a.symbol, old-(g.price-old)/f.ratio))
+			}
 		}
 		return
 	}
@@ -107,8 +119,8 @@ func (a *application) moveReplayLevel(g paperGrab, mark float64) {
 		if float64(next.Side)*(next.Price-mark) > 0 {
 			next.Kind = orderStop
 		}
-		next.Qty = o.Qty * planRisk(o.Price, o.SL) / planRisk(next.Price, next.SL)
-		if !validPrice(next.Qty) || next.Qty*next.Price*(1+paperFeeRate) > r.sim.buyingPower("", mark) {
+		next.Qty = o.Qty * r.sim.planRisk(o.Price, o.SL) / r.sim.planRisk(next.Price, next.SL)
+		if !validPrice(next.Qty) || next.Qty*(next.Price+r.sim.cost(next.Price)) > r.sim.buyingPower("", mark) {
 			a.notify(lang.T("可用保证金不够，开不了新仓"), "")
 			return
 		}

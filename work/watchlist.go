@@ -813,6 +813,11 @@ func (a *application) watchBar(t *ui.Theme, k palette) {
 				ui.Icon(icon).Style(mygostyle.Width(15), mygostyle.Height(15), mygostyle.TextColor(t.TextMuted), mygostyle.GroupHover(mygostyle.TextColor(t.Text)))
 			})
 		}
+		barButton("watch-add", lang.T("添加品种到自选"), lang.T("添加品种到自选"), plusIcon).OnClick(func() {
+			a.openSymSearch("")
+			a.watchAdding = true
+			a.publishUI()
+		})
 		barButton("watch-search", lang.T("打开品种搜索"), lang.T("搜索品种")+"  "+cmdKey+"K", searchIcon).OnClick(func() {
 			a.openSymSearch("")
 		})

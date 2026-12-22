@@ -264,6 +264,9 @@ func (a *application) drawPaper(p *ui.Painter, plot ui.Rect, bars []market.Bar, 
 
 	// 1. Closed trades: dotted connector and entry/exit execution triangles.
 	for _, tr := range sim.Trades {
+		if a.replay.active && a.replay.ticket.hideHistory {
+			break
+		}
 		if tr.Symbol != "" && tr.Symbol != a.symbol { // the live account's in another market
 			continue
 		}

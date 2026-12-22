@@ -60,6 +60,13 @@ func main() {
 		}
 		return path, os.WriteFile(path, png, 0o644)
 	}
+	a.saveHTML = func(name string, data []byte) (string, error) {
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: win, Title: "Replay statement", DefaultPath: name, Filters: []mygo.FileFilter{{Name: "HTML", Extensions: []string{"html"}}}})
+		if err != nil || path == "" {
+			return "", err
+		}
+		return path, os.WriteFile(path, data, 0o644)
+	}
 	a.saveCSV = func(name string, data []byte) (string, error) {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent: win, Title: lang.T("导出 CSV 数据"), DefaultPath: name,

@@ -115,6 +115,8 @@ func legacyFib() []fibLevel {
 // as before they could be.
 func fibLevels(d *drawing) []fibLevel {
 	switch {
+	case d.Kind == "risk_steps":
+		return riskLevels(d)
 	case len(d.Levels) > 0:
 		return d.Levels
 	case d.Kind == "gann_box":
@@ -129,7 +131,7 @@ func hasLevels(kind string) bool { return kind == "fib" || kind == "fib_channel"
 
 // oneColor reports whether d's levels take its color: as set, and for a
 // retracement drawn before its levels could be set.
-func oneColor(d *drawing) bool { return d.OneColor || len(d.Levels) == 0 }
+func oneColor(d *drawing) bool { return d.OneColor || (d.Kind != "risk_steps" && len(d.Levels) == 0) }
 
 func lineWidth(d *drawing) float32 { return float32(max(d.Width, 1)) }
 
@@ -283,6 +285,8 @@ func (a *application) newDrawing(kind string, id int64, n int) drawing {
 func builtinDrawing(kind string) drawing {
 	d := drawing{Kind: kind, Width: 2}
 	switch kind {
+	case "risk_steps":
+		d.Width, d.ExtR, d.Back = 1, true, triOff
 	case "fib", "fib_channel":
 		d.Width, d.Levels = 1, defaultFibLevels()
 	case "gann_box":
@@ -455,6 +459,9 @@ func levelName(d *drawing, v float64) string {
 
 // fibText is the label of level l at price pr.
 func fibText(d *drawing, l fibLevel, pr float64, dec int) string {
+	if d.Kind == "risk_steps" {
+		return riskLabel(int(l.V)) + "  " + formatPrice(pr, dec)
+	}
 	s := levelName(d, l.V)
 	if statsOn(d) {
 		if s != "" {

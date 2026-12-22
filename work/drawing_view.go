@@ -53,7 +53,7 @@ func (a *application) toolGroups() []toolGroup {
 		{"proj", "更多预测和测量工具", "盈亏比、价格区间、锚定 VWAP 和固定范围成交量分布", []string{"long", "short", "range", "avwap", "vprange"}, &a.set.ProjTool, &a.projMenu},
 		{"brush", "更多画笔工具", "画笔和路径", []string{"brush", "path"}, &a.set.BrushTool, &a.brushMenu},
 		{"shape", "更多形状工具", "矩形、旋转矩形、圆形、椭圆、三角形、曲线和双曲线", []string{"rect", "rotrect", "circle", "ellipse", "triangle", "curve", "double_curve"}, &a.set.ShapeTool, &a.shapeMenu},
-		{"fib", "更多斐波那契工具", "斐波那契回撤、通道和江恩箱", []string{"fib", "fib_channel", "gann_box"}, &a.set.FibTool, &a.fibMenu},
+		{"fib", "更多斐波那契工具", "斐波那契回撤、通道和江恩箱", []string{"fib", "risk_steps", "fib_channel", "gann_box"}, &a.set.FibTool, &a.fibMenu},
 		{"text", "更多文字工具", "文字、标注和箭头", []string{"text", "callout", "arrow_up", "arrow_down"}, &a.set.TextTool, &a.textMenu},
 	}
 }
@@ -955,6 +955,17 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 					})
 				}
 			}
+		}
+		if d.Kind == "risk_steps" {
+			count := ui.NewSignal(float64(targetCount(d)))
+			ui.NumberInput(count, 1, maxTargets, 1).OnChange(func() {
+				if !a.drawingLocked(d) {
+					a.remember("targets:" + id)
+					d.Targets = clampTargets(int(count.Peek()))
+					a.saveDrawingStyle(d)
+				}
+			}).Key("risk-count").Style(s.Width(82)).ReadOnly(a.drawingLocked(d)).Label(lang.T("目标数量")).Tooltip(lang.T("目标数量"))
+			ui.Button("Telegram").Key("risk-review").OnClick(func() { a.reviewRisk(d.ID) })
 		}
 		if d.Kind == "hline" || d.Kind == "hray" {
 			step := math.Pow(10, -float64(a.chartDecimals(d.Pts[0].P)))

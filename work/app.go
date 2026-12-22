@@ -321,9 +321,11 @@ type application struct {
 
 	// The chart's sharing, its market's news and the week's economic
 	// calendar: see share.go, news.go and calendar.go.
-	sharing shareState
-	news    newsState
-	cal     calendarState
+	sharing     shareState
+	riskShare   riskDraft
+	watchAdding bool
+	news        newsState
+	cal         calendarState
 
 	// Scripts taken from a link: see script_import.go.
 	urlImport scriptImport
@@ -363,6 +365,7 @@ type application struct {
 	copyText      func(text string)
 	copyImage     func(png []byte) error
 	saveImage     func(name string, png []byte) (string, error)
+	saveHTML      func(name string, data []byte) (string, error)
 	saveCSV       func(name string, data []byte) (string, error)
 	saveXLSX      func(name string, data []byte) (string, error)
 	syncer        syncer
@@ -2085,6 +2088,7 @@ func (a *application) openSymSearch(seed string) {
 	}
 	a.clearSearch()
 	a.setSearchQuery(seed)
+	a.watchAdding = false
 	a.symSearch, a.symSearchCompare = true, false
 	a.qb.seed, a.qb.seeded = seed, time.Now()
 }
@@ -2093,6 +2097,10 @@ func (a *application) openSymSearch(seed string) {
 // leaving the watchlist as it is. In compare mode it overlays sym instead.
 func (a *application) choose(sym string) {
 	defer a.publishUI()
+	if a.symSearch && a.watchAdding {
+		a.watch(sym)
+		return
+	}
 	compare := a.symSearchCompare
 	tab := a.symTab
 	a.symSearch, a.symSearchCompare, a.symTab = false, false, -1
