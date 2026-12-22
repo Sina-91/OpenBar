@@ -325,6 +325,11 @@ func (a *application) chartSnapshotPNG(ladder *drawing) ([]byte, error) {
 		return nil, errors.New(lang.T("图表还没画出来"))
 	}
 	k := a.pal
+	scale := float32(2)
+	if ladder != nil {
+		// Bound the raster, encoder, and thumbnail working set on large displays.
+		scale = min(scale, 2048/max(r.W, r.H))
+	}
 	img := ui.Render(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, rr ui.Rect) {
 			a.on(cl, func() {
@@ -348,7 +353,7 @@ func (a *application) chartSnapshotPNG(ladder *drawing) ([]byte, error) {
 				p.RichText(rr.X+14, rr.Y+9, 0, title)
 			})
 		})
-	}, int(r.W), int(r.H), 2)
+	}, int(r.W), int(r.H), scale)
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
 		return nil, err

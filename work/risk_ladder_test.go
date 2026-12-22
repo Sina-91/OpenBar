@@ -52,7 +52,7 @@ func TestRiskLadderReview(t *testing.T) {
 
 func TestRiskLadderTargets(t *testing.T) {
 	d := drawing{Kind: "risk_steps", Pts: []point{{P: 100}, {P: 98}}}
-	if fibPrice(&d, 3) != 106 || len(shownLevels(&d)) != 5 {
+	if fibPrice(&d, 3) != 106 || len(shownLevels(&d)) != 6 {
 		t.Fatal("long")
 	}
 	d.Pts[1].P = 102
@@ -101,6 +101,72 @@ func TestRiskTelegramOffline(t *testing.T) {
 		})
 		if !sendRisk(client, "123:fake", "-123", "preview", img) {
 			t.Fatal(method)
+		}
+	}
+}
+
+func TestRiskReferenceEntries(t *testing.T) {
+	d := drawing{Kind: "risk_steps", Pts: []point{{P: 3587.647}, {P: 3581.770}}, Targets: 2}
+	msg := riskMessage(&d, "XAUUSD", "1m", 3, false)
+	if !strings.Contains(msg, "Entry 1: 3587.647\nEntry 2: 3588.529\nSL: 3581.770") {
+		t.Fatal(msg)
+	}
+	d.Pts = []point{{P: 100}, {P: 105}}
+	d.EntryGap = .2
+	msg = riskMessage(&d, "TEST", "5m", 2, false)
+	if !strings.Contains(msg, "SHORT\nEntry 1: 100.00\nEntry 2: 99.00\nSL: 105.00\nTP1 · 1R: 95.00") {
+		t.Fatal(msg)
+	}
+	d.SingleEntry = true
+	if strings.Contains(riskMessage(&d, "TEST", "5m", 2, false), "Entry 2") || len(shownLevels(&d)) != 4 {
+		t.Fatal("single entry")
+	}
+}
+
+func TestRiskDeferredPreview(t *testing.T) {
+	a, tt := drawApp(t)
+	clickTool(t, tt, "整数风险阶梯")
+	clickPlot(tt, a, 540, 290)
+	clickPlot(tt, a, 722, 332)
+	var queued func()
+	a.postModel = func(fn func()) { queued = fn }
+	click(t, tt, "Telegram")
+	r := &a.riskShare
+	if queued == nil || !r.open || !r.pending || r.image != nil || !tt.HasText("仅发送文字") {
+		t.Fatal("must open text before image")
+	}
+	old := queued
+	a.closeRisk()
+	tt.Frame()
+	click(t, tt, "Telegram")
+	old()
+	if !r.pending || len(r.image) != 0 {
+		t.Fatal("stale render")
+	}
+	queued()
+	tt.Frame()
+	tt.Frame()
+	if r.pending || !tt.HasText("发送文字和图表") || len(r.image) == 0 || r.thumb == nil {
+		t.Fatal("missing photo action")
+	}
+	a.closeRisk()
+	tt.Frame()
+	click(t, tt, "Telegram")
+	a.selected().Pts[0].P += 1
+	queued()
+	tt.Frame()
+	if r.pending || !r.open || len(r.image) != 0 || !tt.HasText("仅发送文字") || !tt.HasText("图表截图不可用") {
+		t.Fatal("unsafe mismatch")
+	}
+}
+
+func TestRiskBrokenPreview(t *testing.T) {
+	for _, render := range []func() ([]byte, error){
+		func() ([]byte, error) { panic("render failure") },
+		func() ([]byte, error) { return []byte("bad png"), nil },
+	} {
+		if b, thumb := safeRiskPreview(render); b != nil || thumb != nil {
+			t.Fatal("expected text-only fallback")
 		}
 	}
 }

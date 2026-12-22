@@ -61,12 +61,15 @@ type drawing struct {
 	TextH     int      `json:",omitzero"` // textLeft…
 	TextV     int      `json:",omitzero"` // textAbove…
 
+	EntryGap    float64    `json:",omitzero"`
+	SingleEntry bool       `json:",omitzero"`
+	Bands       []hexColor `json:",omitempty"`
+	Targets     int        `json:",omitzero"`
+
 	// A Fibonacci retracement's levels, nil for those before they could be
 	// set; their colors or its own; reversed; the levels' text (0 the
 	// values, 1 percent, 2 none) and which side it is on (0 left, 1 right);
 	// the line between its points.
-	Bands     []hexColor `json:",omitempty"`
-	Targets   int        `json:",omitzero"`
 	Levels    []fibLevel `json:",omitzero"`
 	OneColor  bool       `json:",omitzero"`
 	Reverse   bool       `json:",omitzero"`
@@ -903,7 +906,11 @@ func (a *application) drawFib(p *ui.Painter, plot ui.Rect, m mapper, d *drawing,
 			ya, yb := yOf(on[i-1]), yOf(on[i])
 			fill := colOf(on[i])
 			if d.Kind == "risk_steps" {
-				fill = riskBand(d, int(on[i].V))
+				if isEntryEdge(on[i].V) {
+					fill = entryColor(d)
+				} else {
+					fill = riskBand(d, int(on[i].V))
+				}
 			}
 			p.Fill(ui.Rect{X: l, Y: min(ya, yb), W: r - l, H: float32(math.Abs(float64(yb - ya)))}, fill.Alpha(fibOpacity(d)), 0)
 		}
@@ -920,7 +927,14 @@ func (a *application) drawFib(p *ui.Painter, plot ui.Rect, m mapper, d *drawing,
 			continue
 		}
 		sp := span(text, fibSize(d), c, 0)
-		if d.LabelSide == 1 {
+		if d.Kind == "risk_steps" && !d.SingleEntry && lv.V >= 0 && lv.V < 1 && abs32(yOf(fibLevel{V: entryGap(d)})-yOf(fibLevel{})) < fibSize(d)*1.6 {
+			other := yOf(fibLevel{V: entryGap(d) - lv.V})
+			dy := fibSize(d) * 0.8
+			if ly < other {
+				dy = -dy
+			}
+			label(p, l+4, ly+dy, sp, alignStart)
+		} else if d.LabelSide == 1 {
 			label(p, r-4, ly-fibSize(d)*0.75, sp, alignEnd)
 		} else {
 			label(p, l+4, ly-fibSize(d)*0.75, sp, alignStart)

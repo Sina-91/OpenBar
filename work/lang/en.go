@@ -2,6 +2,11 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+  "双入场": "Entry zone",
+  "第二入场": "Second entry",
+  "入场间距": "Entry gap (R)",
+  "入场范围颜色": "Entry zone color",
+  "正在生成图表": "Preparing chart…",
   "选择颜色以启用背景": "Picking a color turns on Background",
   "添加品种到自选": "Add symbols to watchlist",
   "整数风险阶梯": "Risk ladder (1R, 2R, 3R…)",

@@ -287,7 +287,7 @@ func builtinDrawing(kind string) drawing {
 	d := drawing{Kind: kind, Width: 2}
 	switch kind {
 	case "risk_steps":
-		d.Width, d.Back, d.Opacity = 1, triOff, 0.2
+		d.Width, d.Back, d.Opacity = 1, triOn, 0.2
 	case "fib", "fib_channel":
 		d.Width, d.Levels = 1, defaultFibLevels()
 	case "gann_box":
@@ -461,7 +461,7 @@ func levelName(d *drawing, v float64) string {
 // fibText is the label of level l at price pr.
 func fibText(d *drawing, l fibLevel, pr float64, dec int) string {
 	if d.Kind == "risk_steps" {
-		return riskLabel(int(l.V)) + "  " + formatPrice(pr, dec)
+		return riskLevelLabel(d, l.V) + "  " + formatPrice(pr, dec)
 	}
 	s := levelName(d, l.V)
 	if statsOn(d) {

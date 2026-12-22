@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"image/png"
 	"math"
 	"strings"
@@ -23,8 +24,29 @@ func targetCount(d *drawing) int {
 	return clampTargets(d.Targets)
 }
 
+func entryGap(d *drawing) float64 {
+	if !(d.EntryGap > 0) {
+		return 0.15
+	}
+	return min(0.99, max(0.01, d.EntryGap))
+}
+func isEntryEdge(v float64) bool    { return v > 0 && v < 1 }
+func entryColor(d *drawing) s.Color { return d.Fill.or(s.Hex("#367afa")) }
+func riskLevelLabel(d *drawing, v float64) string {
+	if isEntryEdge(v) {
+		return "Entry 2"
+	}
+	if v == 0 && !d.SingleEntry {
+		return "Entry 1"
+	}
+	return riskLabel(int(v))
+}
+
 func riskLevels(d *drawing) []fibLevel {
 	levels := []fibLevel{{V: -1, C: hx("#ef5350")}, {V: 0, C: hx("#4285f4")}}
+	if !d.SingleEntry {
+		levels = append(levels, fibLevel{V: entryGap(d), C: hx("#4285f4")})
+	}
 	for i := 1; i <= targetCount(d); i++ {
 		levels = append(levels, fibLevel{V: float64(i), C: hx("#14b892")})
 	}
@@ -56,28 +78,31 @@ func riskMessage(d *drawing, symbol, interval string, dec int, replay bool) stri
 	}
 	fmt.Fprintf(&b, "%s · %s · %s", symbol, interval, side)
 	seen := map[string]bool{}
-	for _, n := range append([]int{0, -1}, targetNumbers(d)...) {
-		price := fibPrice(d, float64(n))
+	levels := riskLevels(d)
+	// Both entries precede the stop and target list.
+	stopIndex := 1
+	if !d.SingleEntry {
+		stopIndex = 2
+	}
+	first := levels[0]
+	copy(levels[:stopIndex], levels[1:stopIndex+1])
+	levels[stopIndex] = first
+	for _, lv := range levels {
+		price := fibPrice(d, lv.V)
 		value := formatPrice(price, dec)
 		if !validPrice(price) || seen[value] || value == formatPrice(0, dec) {
 			return ""
 		}
 		seen[value] = true
-		fmt.Fprintf(&b, "\n%s: %s", riskLabel(n), value)
+		fmt.Fprintf(&b, "\n%s: %s", riskLevelLabel(d, lv.V), value)
 	}
 	return b.String()
 }
 
-func targetNumbers(d *drawing) []int {
-	nums := make([]int, targetCount(d))
-	for i := range nums {
-		nums[i] = i + 1
-	}
-	return nums
-}
-
 type riskDraft struct {
-	open, busy           bool
+	open, busy, pending  bool
+	revision             uint64
+	thumb                *image.RGBA
 	token, chat, message string
 	image                []byte
 }
@@ -96,15 +121,60 @@ func (a *application) reviewRisk(id int64) {
 	if a.replay.active {
 		a.replay.playing = false
 	}
-	r.message = msg
-	r.image, _ = a.chartSnapshotPNG(d)
-	r.open = true
+	r.revision++
+	rev := r.revision
+	r.message, r.open, r.pending = msg, true, true
+	r.image, r.thumb = nil, nil
 	a.publishUI()
+	cl, sym, iv := a.cell, a.symbol, a.interval
+	// MyGo Render must run on the main thread outside the window's frame.
+	dispatch := a.postModel
+	if dispatch == nil {
+		dispatch = a.post
+	}
+	dispatch(func() {
+		if !r.open || r.revision != rev {
+			return
+		}
+		var data []byte
+		var thumb *image.RGBA
+		if a.activeCell() == cl && a.symbol == sym && a.interval == iv {
+			if live := a.drawingByID(id); live != nil && len(live.Pts) == 2 && riskMessage(live, sym, iv, a.chartDecimals(live.Pts[0].P), a.replay.active) == msg {
+				data, thumb = safeRiskPreview(func() ([]byte, error) { return a.chartSnapshotPNG(live) })
+			}
+		}
+		a.post(func() {
+			if !r.open || r.revision != rev {
+				return
+			}
+			r.image, r.thumb, r.pending = data, thumb, false
+			a.publishUI()
+		})
+	})
+}
+
+// An export failure must leave the text-only dialog usable.
+func safeRiskPreview(render func() ([]byte, error)) (data []byte, thumb *image.RGBA) {
+	defer func() {
+		if recover() != nil {
+			data, thumb = nil, nil
+		}
+	}()
+	data, err := render()
+	if err != nil || len(data) == 0 {
+		return nil, nil
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, nil
+	}
+	return data, shrink(img, 480, nil)
 }
 
 func (a *application) closeRisk() {
 	r := &a.riskShare
-	r.open = false
+	r.open, r.pending, r.thumb = false, false, nil
+	r.revision++
 	r.image = nil
 	r.message = ""
 	a.publishUI()
@@ -126,11 +196,13 @@ func (a *application) riskDialog(t *ui.Theme, k palette) {
 						ui.Text(line).Style(s.TextColor(t.Text), s.FontSize(13))
 					}
 				})
-				if img, err := png.Decode(bytes.NewReader(r.image)); err == nil {
-					thumb := shrink(img, 480, nil)
+				ui.DynamicOn(modelValue(a, func() *image.RGBA { return r.thumb }).Get, func(thumb *image.RGBA) {
+					if thumb == nil {
+						return
+					}
 					sz := thumb.Bounds().Size()
 					ui.Image(ui.NewBitmap(thumb)).Style(s.Width(float32(sz.X)/2), s.Height(float32(sz.Y)/2), s.Radius(5))
-				}
+				})
 			})
 			field := func(key, label string, v *string, hidden bool) {
 				ui.Text(label).Style(s.TextColor(t.TextMuted), s.FontSize(12))
@@ -175,11 +247,15 @@ func (a *application) riskDialog(t *ui.Theme, k palette) {
 			ui.Row().Style(s.Gap(8)).Children(func() {
 				ui.Button(lang.T("取消发送")).OnClick(a.closeRisk)
 				ui.Button(lang.T("仅发送文字")).OnClick(func() { send(false) })
-				if len(r.image) > 0 {
-					ui.PrimaryButton(lang.T("发送文字和图表")).OnClick(func() { send(true) })
-				} else {
-					ui.Text(lang.T("图表截图不可用")).Style(s.TextColor(k.down))
-				}
+				ui.DynamicOn(modelValue(a, func() bool { return r.pending }).Get, func(pending bool) {
+					if pending {
+						ui.Text(lang.T("正在生成图表")).Style(s.TextColor(t.TextMuted))
+					} else if len(r.image) > 0 {
+						ui.PrimaryButton(lang.T("发送文字和图表")).OnClick(func() { send(true) })
+					} else {
+						ui.Text(lang.T("图表截图不可用")).Style(s.TextColor(k.down))
+					}
+				})
 			})
 		})
 	}, a.closeRisk)
@@ -197,6 +273,17 @@ func riskBand(d *drawing, i int) s.Color {
 }
 
 func (a *application) riskStyle(d *drawing, key func(string) string) {
+	dual := ui.NewSignal(!d.SingleEntry)
+	row("双入场", func() {
+		ui.Checkbox(dual, lang.T("第二入场")).OnChange(func() { d.SingleEntry = !dual.Peek(); a.previewDrawing() }).Label(lang.T("第二入场"))
+	})
+	ui.Show(dual.Get, func() {
+		row("入场间距", func() {
+			gap := ui.NewSignal(entryGap(d))
+			ui.NumberInput(gap, 0.01, 0.99, 0.01).OnChange(func() { d.EntryGap = gap.Peek(); a.previewDrawing() }).Style(s.Width(130)).Label(lang.T("入场间距"))
+			a.well(key("入场范围颜色"), func() (s.Color, hexColor) { return entryColor(d), d.Fill }, func(c hexColor) { d.Fill = c; d.Back = triOn; a.previewDrawing() }).Label(lang.T("入场范围颜色")).Tooltip(lang.T("入场范围颜色"))
+		})
+	})
 	count := ui.NewSignal(float64(targetCount(d)))
 	row("目标数量", func() {
 		ui.NumberInput(count, 1, maxTargets, 1).OnChange(func() {
@@ -214,7 +301,17 @@ func (a *application) riskStyle(d *drawing, key func(string) string) {
 				name = "Entry → TP1"
 			}
 			ui.Row().Style(s.Width(s.Fill), s.MinHeight(36), s.Gap(12), s.Align(s.Center)).Children(func() {
-				ui.Text(name).Style(s.Width(150), s.FontSize(13))
+				ui.Text(func() string {
+					if dual.Get() {
+						if i == 0 {
+							return "SL → Entry 1"
+						}
+						if i == 1 {
+							return "Entry 2 → TP1"
+						}
+					}
+					return name
+				}).Style(s.Width(150), s.FontSize(13))
 				a.well(key(name), func() (s.Color, hexColor) {
 					c := riskBand(d, i)
 					return c, hexColor(c)
