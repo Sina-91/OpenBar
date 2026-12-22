@@ -36,7 +36,7 @@ func TestRiskLadderReview(t *testing.T) {
 	}
 	click(t, tt, "Telegram")
 	r := &a.riskShare
-	if !r.open || !strings.Contains(r.message, "TP3") || !bytes.HasPrefix(r.image, []byte("\x89PNG")) {
+	if !r.open || !strings.Contains(r.message, "3️⃣ :") || !bytes.HasPrefix(r.image, []byte("\x89PNG")) {
 		t.Fatalf("missing preview: %s", r.message)
 	}
 	click(t, tt, "仅发送文字")
@@ -57,13 +57,13 @@ func TestRiskLadderTargets(t *testing.T) {
 	}
 	d.Pts[1].P = 102
 	d.Targets = 5
-	msg := riskMessage(&d, "TEST", "1m", 2, true)
-	if !strings.HasPrefix(msg, "[REPLAY] TEST · 1m · SHORT") || !strings.HasSuffix(msg, "TP5 · 5R: 90.00") {
+	msg := riskMessage(&d, "TEST", 2, true)
+	if !strings.HasPrefix(msg, "[REPLAY] 🔸 TEST") || !strings.Contains(msg, "SELL LIMIT") || !strings.Contains(msg, "5️⃣ :  90.00") {
 		t.Fatal(msg)
 	}
 	for _, p := range []float64{100, 100.001, 130} {
 		d.Pts[1].P = p
-		if riskMessage(&d, "TEST", "1m", 2, false) != "" {
+		if riskMessage(&d, "TEST", 2, false) != "" {
 			t.Fatal("invalid risk")
 		}
 	}
@@ -81,9 +81,10 @@ func TestRiskTelegramOffline(t *testing.T) {
 			method, field = "sendPhoto", "caption"
 			img = []byte("fixture")
 		}
+		msg := riskMessage(&drawing{Kind: "risk_steps", Pts: []point{{P: 100}, {P: 98}}, Targets: 2}, "LBANK:BTCUSDT.P", 2, false)
 		client := telegramClient()
 		client.Transport = riskTransport(func(req *http.Request) (*http.Response, error) {
-			if req.URL.Host != "api.telegram.org" || !strings.HasSuffix(req.URL.Path, "/"+method) || req.FormValue("chat_id") != "-123" || req.FormValue(field) != "preview" {
+			if req.URL.Host != "api.telegram.org" || !strings.HasSuffix(req.URL.Path, "/"+method) || req.FormValue("chat_id") != "-123" || req.FormValue(field) != signalHTML(msg) || req.FormValue("parse_mode") != "HTML" {
 				t.Fatal("incorrect request")
 			}
 			if photo {
@@ -99,7 +100,7 @@ func TestRiskTelegramOffline(t *testing.T) {
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
 		})
-		if !sendRisk(client, "123:fake", "-123", "preview", img) {
+		if !sendRisk(client, "123:fake", "-123", msg, img) {
 			t.Fatal(method)
 		}
 	}
@@ -107,18 +108,18 @@ func TestRiskTelegramOffline(t *testing.T) {
 
 func TestRiskReferenceEntries(t *testing.T) {
 	d := drawing{Kind: "risk_steps", Pts: []point{{P: 3587.647}, {P: 3581.770}}, Targets: 2}
-	msg := riskMessage(&d, "XAUUSD", "1m", 3, false)
-	if !strings.Contains(msg, "Entry 1: 3587.647\nEntry 2: 3588.529\nSL: 3581.770") {
+	msg := riskMessage(&d, "XAUUSD", 3, false)
+	if !strings.Contains(msg, "ENTRY :   3587.647 – 3588.529\n\n🚫  STOP LOSS :   3581.770") {
 		t.Fatal(msg)
 	}
 	d.Pts = []point{{P: 100}, {P: 105}}
 	d.EntryGap = .2
-	msg = riskMessage(&d, "TEST", "5m", 2, false)
-	if !strings.Contains(msg, "SHORT\nEntry 1: 100.00\nEntry 2: 99.00\nSL: 105.00\nTP1 · 1R: 95.00") {
+	msg = riskMessage(&d, "TEST", 2, false)
+	if !strings.Contains(msg, "SELL LIMIT\n\n📌   ENTRY :   100.00 – 99.00\n\n🚫  STOP LOSS :   105.00\n\n💵   TAKE PROFIT\n\n1️⃣ :  95.00") {
 		t.Fatal(msg)
 	}
 	d.SingleEntry = true
-	if strings.Contains(riskMessage(&d, "TEST", "5m", 2, false), "Entry 2") || len(shownLevels(&d)) != 4 {
+	if strings.Contains(riskMessage(&d, "TEST", 2, false), " – ") || len(shownLevels(&d)) != 4 {
 		t.Fatal("single entry")
 	}
 }
@@ -168,5 +169,28 @@ func TestRiskBrokenPreview(t *testing.T) {
 		if b, thumb := safeRiskPreview(render); b != nil || thumb != nil {
 			t.Fatal("expected text-only fallback")
 		}
+	}
+}
+
+func TestRiskTemplate(t *testing.T) {
+	d := drawing{Kind: "risk_steps", Pts: []point{{P: 100}, {P: 105}}, Targets: 2, EntryGap: 0.2}
+	msg := riskMessage(&d, "WEEX:BTCUSDT.P", 2, false)
+	if !strings.HasPrefix(msg, "🔸 BTC  USDT\n\n📈   SELL LIMIT") || !strings.Contains(msg, "1️⃣ :  95.00\n2️⃣ :  90.00\n\n❕ LEVERAGE :  🔠\n\n") || strings.Contains(msg, "3️⃣") {
+		t.Fatal(msg)
+	}
+	markup := signalHTML(msg)
+	for _, want := range []string{"<b>توجه توجه :</b>", "https://lbank.com/ref/5JU1Z", "https://t.me/nekoumoku_crypto/2287", "https://t.me/nekoumoku_crypto/1385"} {
+		if strings.Count(markup, want) != 1 {
+			t.Fatal(want)
+		}
+	}
+	d.Targets = maxTargets
+	d.Pts[1].P = 98
+	msg = riskMessage(&d, "LBANK:ETHUSDT.P", 8, false)
+	if !strings.Contains(msg, "BUY LIMIT") || !strings.Contains(msg, "1️⃣2️⃣ :  124.00000000") || len([]rune(msg)) > 1024 {
+		t.Fatal(msg)
+	}
+	if strings.Contains(signalHTML(riskMessage(&d, "<b>FAKE</b>", 2, false)), "<b>FAKE") {
+		t.Fatal("unescaped symbol")
 	}
 }

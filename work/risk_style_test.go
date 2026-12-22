@@ -1,29 +1,25 @@
 package main
 
 import (
+	"bytes"
 	"candle/lang"
 	"github.com/egoist/mygo/ui"
-	"math"
 	"testing"
 )
 
-func TestRiskExportWindow(t *testing.T) {
-	bars := fakeBars(100, 60000)
-	for i := range bars[80:] {
-		bars[80+i].T += 86400000
+func TestRiskFullChart(t *testing.T) {
+	a, tt := drawApp(t)
+	clickTool(t, tt, "整数风险阶梯")
+	clickPlot(tt, a, 540, 290)
+	clickPlot(tt, a, 722, 332)
+	a.set.Chart.Countdown = false
+	original, err := a.snapshot()
+	if err != nil {
+		t.Fatal(err)
 	}
-	m := mapper{bars: bars, w: 800, v: view{spacing: 8, offset: 4}, iv: 60000}
-	for _, i := range []int{5, 82, 99} {
-		d := drawing{Pts: []point{{T: bars[i].T}, {T: bars[i].T}}}
-		v, first, last := riskWindow(m, &d)
-		if first != max(0, i-10) || last != 99 || math.Abs(float64(v.x(first, m.w, len(bars))-v.spacing/2)) > 0.001 || v.offset != 4 {
-			t.Fatalf("entry %d, window %d…%d, %+v", i, first, last, v)
-		}
-	}
-	m.v.offset = -20
-	d := drawing{Pts: []point{{T: bars[75].T}, {T: bars[77].T}}}
-	if _, first, last := riskWindow(m, &d); first != 65 || last != 79 {
-		t.Fatal(first, last)
+	shared, err := a.chartSnapshotPNG(true)
+	if err != nil || !bytes.Equal(original, shared) {
+		t.Fatal("Telegram framing differs from chart PNG", err)
 	}
 }
 

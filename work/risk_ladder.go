@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"math"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 )
 
 const maxTargets = 12
@@ -64,38 +64,43 @@ func riskLabel(n int) string {
 }
 
 // The chart and the message use identical anchors, direction and rounding.
-func riskMessage(d *drawing, symbol, interval string, dec int, replay bool) string {
+func riskMessage(d *drawing, symbol string, dec int, replay bool) string {
 	if d == nil || d.Kind != "risk_steps" || len(d.Pts) != 2 {
 		return ""
 	}
-	side := "LONG"
+	base, quote := splitPair(market.Code(symbol))
+	pair := strings.TrimSpace(base + "  " + quote)
+	side := "BUY LIMIT"
 	if d.Pts[1].P > d.Pts[0].P {
-		side = "SHORT"
+		side = "SELL LIMIT"
 	}
-	var b strings.Builder
-	if replay {
-		b.WriteString("[REPLAY] ")
-	}
-	fmt.Fprintf(&b, "%s · %s · %s", symbol, interval, side)
+	prices := make([]string, 0, maxTargets+3)
 	seen := map[string]bool{}
-	levels := riskLevels(d)
-	// Both entries precede the stop and target list.
-	stopIndex := 1
-	if !d.SingleEntry {
-		stopIndex = 2
-	}
-	first := levels[0]
-	copy(levels[:stopIndex], levels[1:stopIndex+1])
-	levels[stopIndex] = first
-	for _, lv := range levels {
+	for _, lv := range riskLevels(d) {
 		price := fibPrice(d, lv.V)
 		value := formatPrice(price, dec)
 		if !validPrice(price) || seen[value] || value == formatPrice(0, dec) {
 			return ""
 		}
 		seen[value] = true
-		fmt.Fprintf(&b, "\n%s: %s", riskLevelLabel(d, lv.V), value)
+		prices = append(prices, value)
 	}
+	var b strings.Builder
+	if replay {
+		b.WriteString("[REPLAY] ")
+	}
+	fmt.Fprintf(&b, "🔸 %s\n\n📈   %s\n\n📌   ENTRY :   %s", pair, side, prices[1])
+	start := 2
+	if !d.SingleEntry {
+		fmt.Fprintf(&b, " – %s", prices[2])
+		start++
+	}
+	fmt.Fprintf(&b, "\n\n🚫  STOP LOSS :   %s\n\n💵   TAKE PROFIT\n", prices[0])
+	for i, price := range prices[start:] {
+		fmt.Fprintf(&b, "\n%s :  %s", targetEmoji[i], price)
+	}
+	b.WriteString("\n\n❕ LEVERAGE :  🔠\n\n")
+	b.WriteString(signalFooter)
 	return b.String()
 }
 
@@ -113,7 +118,7 @@ func (a *application) reviewRisk(id int64) {
 	if r.busy || r.open || d == nil || d.ID != id || a.cell != a.activeCell() || len(d.Pts) != 2 {
 		return
 	}
-	msg := riskMessage(d, a.symbol, a.interval, a.chartDecimals(d.Pts[0].P), a.replay.active)
+	msg := riskMessage(d, a.symbol, a.chartDecimals(d.Pts[0].P), a.replay.active)
 	if msg == "" {
 		a.notify(lang.T("检查价格和目标数量"), "")
 		return
@@ -139,8 +144,8 @@ func (a *application) reviewRisk(id int64) {
 		var data []byte
 		var thumb *image.RGBA
 		if a.activeCell() == cl && a.symbol == sym && a.interval == iv {
-			if live := a.drawingByID(id); live != nil && len(live.Pts) == 2 && riskMessage(live, sym, iv, a.chartDecimals(live.Pts[0].P), a.replay.active) == msg {
-				data, thumb = safeRiskPreview(func() ([]byte, error) { return a.chartSnapshotPNG(live) })
+			if live := a.drawingByID(id); live != nil && len(live.Pts) == 2 && riskMessage(live, sym, a.chartDecimals(live.Pts[0].P), a.replay.active) == msg {
+				data, thumb = safeRiskPreview(func() ([]byte, error) { return a.chartSnapshotPNG(true) })
 			}
 		}
 		a.post(func() {
@@ -185,16 +190,29 @@ func (a *application) riskDialog(t *ui.Theme, k palette) {
 	if !r.open {
 		return
 	}
+	size := ui.Current().Size()
 	dialogBase(&r.open, func(bg, panel ui.Element) {
 		bg.Style(s.Background(s.RGBA(0, 0, 0, 0.45)))
-		panel.Style(s.Width(580), s.Background(k.bg), s.Radius(12)).Label(lang.T("发送前确认"))
+		panel.Style(s.Width(720), s.MaxWidth(func() float32 { return size.Get().Width - 24 }), s.Background(k.bg), s.Radius(12)).Label(lang.T("发送前确认"))
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(0, 18, 18, 18)).Children(func() {
 			dialogHeader(t, k, "发送前确认", "取消发送", a.closeRisk)
 			ui.Row().Style(s.Gap(10), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					for _, line := range strings.Split(r.message, "\n") {
-						ui.Text(line).Style(s.TextColor(t.Text), s.FontSize(13))
-					}
+				ui.ScrollView().Key("signal-preview").Style(s.Grow(1), s.MinWidth(0), s.Height(func() float32 { return max(96, min(360, size.Get().Height-315)) })).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(3), s.Padding(6, 12, 8, 2)).Children(func() {
+						for _, line := range strings.Split(r.message, "\n") {
+							if line == "" {
+								ui.Box().Style(s.Height(6))
+								continue
+							}
+							item := ui.Text(line).Style(s.Width(s.Fill), s.TextColor(t.Text), s.FontSize(13))
+							if strings.HasPrefix(line, "📣") {
+								item.Style(s.FontWeight(700))
+							}
+							if strings.Contains(line, signalCTA) || strings.Contains(line, signalGuide) || strings.Contains(line, signalWarning) {
+								item.Style(s.TextColor(k.accent))
+							}
+						}
+					})
 				})
 				ui.DynamicOn(modelValue(a, func() *image.RGBA { return r.thumb }).Get, func(thumb *image.RGBA) {
 					if thumb == nil {
@@ -326,15 +344,4 @@ func (a *application) riskStyle(d *drawing, key func(string) string) {
 			})
 		}
 	})
-}
-
-// Reframe the export using actual bar indices so gaps do not count as candles.
-// Preserve the right edge, including any empty space beyond the latest bar.
-func riskWindow(m mapper, d *drawing) (view, int, int) {
-	n := len(m.bars)
-	entry := int(math.Round(m.idx(d.Pts[0].T)))
-	first := max(0, min(entry-10, n-1))
-	right := max(m.v.right(n), float32(entry))
-	v := view{spacing: m.w / (right - float32(first) + 1), offset: right - float32(n-1)}
-	return v, first, min(n-1, int(math.Ceil(float64(right))))
 }

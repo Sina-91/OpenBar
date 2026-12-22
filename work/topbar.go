@@ -315,10 +315,10 @@ func (a *application) saveSnapshot() {
 // drawn again as it shows, without the pointer's crosshair, its market and
 // bar size written in its top left corner.
 func (a *application) snapshot() ([]byte, error) {
-	return a.chartSnapshotPNG(nil)
+	return a.chartSnapshotPNG(false)
 }
 
-func (a *application) chartSnapshotPNG(ladder *drawing) ([]byte, error) {
+func (a *application) chartSnapshotPNG(forTelegram bool) ([]byte, error) {
 	cl := a.activeCell()
 	r := cl.bounds
 	if r.W < 1 || r.H < 1 || len(cl.bars) == 0 {
@@ -326,24 +326,22 @@ func (a *application) chartSnapshotPNG(ladder *drawing) ([]byte, error) {
 	}
 	k := a.pal
 	scale := float32(2)
-	if ladder != nil {
+	if forTelegram {
 		// Bound the raster, encoder, and thumbnail working set on large displays.
 		scale = min(scale, 2048/max(r.W, r.H))
 	}
 	img := ui.Render(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, rr ui.Rect) {
 			a.on(cl, func() {
-				if ladder == nil {
-					a.drawChart(p, rr, k, -1, -1, false, nil)
-				} else {
+				if forTelegram {
 					// Preserve the interactive mapper and hit regions when rendering the export.
 					boxes, hits := a.textBox, a.paperHits
 					a.textBox, a.paperHits = map[int64]ui.Rect{}, nil
 					defer func() { a.textBox, a.paperHits = boxes, hits }()
 					pw, ph, bh, dpi, ax, shown := a.plotW, a.plotH, a.boxH, a.dpi, a.axis, a.shown
 					defer func() { a.plotW, a.plotH, a.boxH, a.dpi, a.axis, a.shown = pw, ph, bh, dpi, ax, shown }()
-					a.drawChartBase(p, rr, k, -1, -1, false, nil, false, ladder)
 				}
+				a.drawChart(p, rr, k, -1, -1, false, nil)
 				base, quote := a.names(a.symbol)
 				iv, _ := intervalOf(a.interval)
 				title := span(base+suffix(quote)+" · "+iv.name()+" · "+a.venue(a.symbol), 13, k.text, 600)
