@@ -2,6 +2,7 @@ package lang
 
 // en is OpenBar's words in English, by their Chinese.
 var en = map[string]string{
+  "选择颜色以启用背景": "Picking a color turns on Background",
   "添加品种到自选": "Add symbols to watchlist",
   "整数风险阶梯": "Risk ladder (1R, 2R, 3R…)",
   "目标数量": "Target count",

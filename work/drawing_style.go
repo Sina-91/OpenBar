@@ -222,10 +222,10 @@ func hasLineStyle(kind string) bool {
 	return kind != "text" && kind != "range" && kind != "callout" && !arrow && !isPosition(kind)
 }
 func hasExtend(kind string) bool {
-	return kind == "trend" || kind == "ray" || kind == "channel" || kind == "rect" || kind == "fib" || kind == "fib_channel"
+	return kind == "risk_steps" || kind == "trend" || kind == "ray" || kind == "channel" || kind == "rect" || kind == "fib" || kind == "fib_channel"
 }
 func hasBack(kind string) bool {
-	return kind == "rect" || kind == "rotrect" || kind == "circle" || kind == "ellipse" || kind == "triangle" || kind == "channel" || hasLevels(kind) || kind == "avwap" || kind == "text" || kind == "range" || kind == "callout"
+	return kind == "risk_steps" || kind == "rect" || kind == "rotrect" || kind == "circle" || kind == "ellipse" || kind == "triangle" || kind == "channel" || hasLevels(kind) || kind == "avwap" || kind == "text" || kind == "range" || kind == "callout"
 }
 func hasMid(kind string) bool { return kind == "channel" || kind == "rect" }
 func hasLabels(kind string) bool {
@@ -248,6 +248,7 @@ func hiddenOn(d *drawing, iv string) bool { return slices.Contains(d.HideOn, iv)
 func styleOf(d drawing) drawing {
 	d.ID, d.Pts, d.Locked, d.Text = 0, nil, false, ""
 	d.Hidden, d.Behind = false, false
+	d.Bands = slices.Clone(d.Bands)
 	d.Levels = slices.Clone(d.Levels)
 	d.HideOn = slices.Clone(d.HideOn)
 	return d
@@ -286,7 +287,7 @@ func builtinDrawing(kind string) drawing {
 	d := drawing{Kind: kind, Width: 2}
 	switch kind {
 	case "risk_steps":
-		d.Width, d.ExtR, d.Back = 1, true, triOff
+		d.Width, d.Back, d.Opacity = 1, triOff, 0.2
 	case "fib", "fib_channel":
 		d.Width, d.Levels = 1, defaultFibLevels()
 	case "gann_box":

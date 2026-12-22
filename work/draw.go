@@ -620,7 +620,7 @@ func (a *application) installChartLayer(c *cell, state *chartRenderState) {
 				}
 				a.on(c, func() {
 					state.timer = barCountdown{}
-					state.overlay = a.drawChartBase(p, r, state.key.palette, 0, 0, false, &state.timer, true)
+					state.overlay = a.drawChartBase(p, r, state.key.palette, 0, 0, false, &state.timer, true, nil)
 				})
 				state.paints++
 			}
@@ -701,7 +701,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			state.layer.Draw(state.paintBase)
 		}
 	}
-	overlay := a.drawChartBase(p, r, k, hx, hy, over, timer, false)
+	overlay := a.drawChartBase(p, r, k, hx, hy, over, timer, false, nil)
 	if len(overlay.mapper.bars) > 0 {
 		a.drawCrosshair(p, r, k, hx, hy, over, timer, overlay)
 	}
@@ -726,7 +726,7 @@ func (a *application) canCacheChart(r ui.Rect, hy float32, over bool) bool {
 	return true
 }
 
-func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy float32, over bool, timer *barCountdown, retained bool) chartOverlay {
+func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy float32, over bool, timer *barCountdown, retained bool, ladder *drawing) chartOverlay {
 	st := &a.set.Chart
 	bottom := r.Y + r.H - timeH // the top of the time axis
 	mainH, panes := a.layout(r.H - timeH)
@@ -759,6 +759,10 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	v := a.view
 	a.clampView(&v, plot.W, n)
 	from, to := v.span(plot.W, n)
+	if ladder != nil {
+		m := mapper{v: v, w: plot.W, bars: bars, iv: a.intervalMs()}
+		v, from, to = riskWindow(m, ladder)
+	}
 	if to < from {
 		return chartOverlay{}
 	}
@@ -770,6 +774,9 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	ax := axis{h: plot.H, top: bandTop, bottom: bandBottom, log: st.Scale == "log"}
 	a.axis = ax
 	sc := a.scale
+	if ladder != nil {
+		sc.manual = false
+	}
 	if !sc.manual || sc.hi <= sc.lo { // scaling itself, or held but not yet at any prices
 		sc.lo, sc.hi = priceRange(bars[from : to+1])
 		if !st.PriceOnly {
@@ -779,6 +786,12 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 		sc.lo, sc.hi = a.intradayScale(bars, from, to, sc.lo, sc.hi)
 		if sc.manual {
 			a.scale = sc
+		}
+	}
+	if ladder != nil {
+		for _, lv := range shownLevels(ladder) {
+			pr := fibPrice(ladder, lv.V)
+			sc.lo, sc.hi = min(sc.lo, pr), max(sc.hi, pr)
 		}
 	}
 	a.shown = sc

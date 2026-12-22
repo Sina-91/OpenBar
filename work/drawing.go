@@ -65,6 +65,7 @@ type drawing struct {
 	// set; their colors or its own; reversed; the levels' text (0 the
 	// values, 1 percent, 2 none) and which side it is on (0 left, 1 right);
 	// the line between its points.
+	Bands     []hexColor `json:",omitempty"`
 	Targets   int        `json:",omitzero"`
 	Levels    []fibLevel `json:",omitzero"`
 	OneColor  bool       `json:",omitzero"`
@@ -900,7 +901,11 @@ func (a *application) drawFib(p *ui.Painter, plot ui.Rect, m mapper, d *drawing,
 	if backOn(d) {
 		for i := 1; i < len(on); i++ {
 			ya, yb := yOf(on[i-1]), yOf(on[i])
-			p.Fill(ui.Rect{X: l, Y: min(ya, yb), W: r - l, H: float32(math.Abs(float64(yb - ya)))}, colOf(on[i]).Alpha(fibOpacity(d)), 0)
+			fill := colOf(on[i])
+			if d.Kind == "risk_steps" {
+				fill = riskBand(d, int(on[i].V))
+			}
+			p.Fill(ui.Rect{X: l, Y: min(ya, yb), W: r - l, H: float32(math.Abs(float64(yb - ya)))}, fill.Alpha(fibOpacity(d)), 0)
 		}
 	}
 	if fibTrendOn(d) {

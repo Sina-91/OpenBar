@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image/png"
+	"math"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -96,7 +97,7 @@ func (a *application) reviewRisk(id int64) {
 		a.replay.playing = false
 	}
 	r.message = msg
-	r.image, _ = a.snapshot()
+	r.image, _ = a.chartSnapshotPNG(d)
 	r.open = true
 	a.publishUI()
 }
@@ -182,4 +183,61 @@ func (a *application) riskDialog(t *ui.Theme, k palette) {
 			})
 		})
 	}, a.closeRisk)
+}
+
+// Band zero spans SL to entry. Band i ends at target i, for both directions.
+func riskBand(d *drawing, i int) s.Color {
+	if i < len(d.Bands) && d.Bands[i].set() {
+		return s.Color(d.Bands[i])
+	}
+	if i == 0 {
+		return s.Hex("#ef5350")
+	}
+	return s.Hex([]string{"#14b892", "#388bff", "#ab70ef", "#f4ae38"}[(i-1)%4])
+}
+
+func (a *application) riskStyle(d *drawing, key func(string) string) {
+	count := ui.NewSignal(float64(targetCount(d)))
+	row("目标数量", func() {
+		ui.NumberInput(count, 1, maxTargets, 1).OnChange(func() {
+			d.Targets = clampTargets(int(count.Peek()))
+			a.previewDrawing()
+		}).Style(s.Width(112)).Label(lang.T("目标数量"))
+	})
+	ui.Text(lang.T("选择颜色以启用背景")).Style(s.FontSize(12), s.TextColor(a.pal.muted))
+	ui.DynamicOn(func() int { return clampTargets(int(count.Get())) }, func(n int) {
+		for i := 0; i <= n; i++ {
+			name := fmt.Sprintf("TP%d → TP%d", i-1, i)
+			if i == 0 {
+				name = "SL → Entry"
+			} else if i == 1 {
+				name = "Entry → TP1"
+			}
+			ui.Row().Style(s.Width(s.Fill), s.MinHeight(36), s.Gap(12), s.Align(s.Center)).Children(func() {
+				ui.Text(name).Style(s.Width(150), s.FontSize(13))
+				a.well(key(name), func() (s.Color, hexColor) {
+					c := riskBand(d, i)
+					return c, hexColor(c)
+				}, func(c hexColor) {
+					for len(d.Bands) <= i {
+						d.Bands = append(d.Bands, hexColor{})
+					}
+					d.Bands[i] = c
+					d.Back = triOn
+					a.previewDrawing()
+				}).Label(name).Tooltip(name)
+			})
+		}
+	})
+}
+
+// Reframe the export using actual bar indices so gaps do not count as candles.
+// Preserve the right edge, including any empty space beyond the latest bar.
+func riskWindow(m mapper, d *drawing) (view, int, int) {
+	n := len(m.bars)
+	entry := int(math.Round(m.idx(d.Pts[0].T)))
+	first := max(0, min(entry-10, n-1))
+	right := max(m.v.right(n), float32(entry))
+	v := view{spacing: m.w / (right - float32(first) + 1), offset: right - float32(n-1)}
+	return v, first, min(n-1, int(math.Ceil(float64(right))))
 }

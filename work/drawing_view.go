@@ -134,6 +134,7 @@ func cloneDrawings(ds []drawing) []drawing {
 
 // cloneDrawing is d with slices of its own.
 func cloneDrawing(d drawing) drawing {
+	d.Bands = slices.Clone(d.Bands)
 	d.Pts, d.Levels, d.HideOn = slices.Clone(d.Pts), slices.Clone(d.Levels), slices.Clone(d.HideOn)
 	return d
 }
@@ -958,6 +959,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 		}
 		if d.Kind == "risk_steps" {
 			count := ui.NewSignal(float64(targetCount(d)))
+			ui.Watch(modelValue(a, func() int { return targetCount(d) }).Get, func(n, _ int) { count.Set(float64(n)) })
 			ui.NumberInput(count, 1, maxTargets, 1).OnChange(func() {
 				if !a.drawingLocked(d) {
 					a.remember("targets:" + id)

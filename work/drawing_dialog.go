@@ -349,14 +349,20 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 		on := backOn(d)
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
 			onValue := ui.NewSignal(on)
+			if d.Kind == "risk_steps" {
+				ui.Watch(modelValue(a, func() bool { return backOn(d) }).Get, func(v, _ bool) { onValue.Set(v) })
+			}
 			ui.Checkbox(onValue, lang.T("背景")).OnChange(func() { d.Back = triOf(onValue.Peek()) }).OnChange(a.previewDrawing).Key(key("背景")).Label(lang.T("背景")).Style(mygostyle.Width(150), mygostyle.NoShrink(true))
-			if d.Kind == "fib" || d.Kind == "fib_channel" || d.Kind == "avwap" {
+			if d.Kind == "risk_steps" || d.Kind == "fib" || d.Kind == "fib_channel" || d.Kind == "avwap" {
 				o := strconv.FormatFloat(float64(fibOpacity(d)), 'f', -1, 32)
 				a.dropdown("背景不透明度", opacities, o, func(v string) { d.Opacity, _ = strconv.ParseFloat(v, 64) }).Style(mygostyle.Width(96), mygostyle.MinWidth(96)).Tooltip(lang.T("不透明度"))
 			} else {
 				a.well(key("背景色"), func() (mygostyle.Color, hexColor) { return backColor(d, drawColor(d, k)), d.Fill }, func(h hexColor) { d.Fill = h }).Label(lang.T("背景颜色")).Tooltip(lang.T("背景颜色（可调透明度）"))
 			}
 		})
+	}
+	if d.Kind == "risk_steps" {
+		a.riskStyle(d, key)
 	}
 	if hasMid(d.Kind) {
 		a.triCheck(key("中线"), "中线", &d.Mid, d.Kind == "channel")
